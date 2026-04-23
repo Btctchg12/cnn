@@ -1,5 +1,5 @@
 import numpy as np
-from skimage.measure import regionprops
+from skimage.measure import find_contours, regionprops
 
 def compute_bbox_dims(field_mask):
     """
@@ -42,7 +42,48 @@ def compute_bbox_dims(field_mask):
     return height, width
 
 
-def compute_field_features(mask, field_id, pixel_area_sqm=1.0):
+def compute_perimeter_m(field_mask, pixel_size_row_m, pixel_size_col_m):
+    """
+    Estimate region perimeter in meters from subpixel contours.
+
+    Parameters
+    ----------
+    field_mask : np.ndarray
+        2D binary mask of one field instance.
+    pixel_size_row_m : float
+        Pixel size along image rows, in meters.
+    pixel_size_col_m : float
+        Pixel size along image columns, in meters.
+
+    Returns
+    -------
+    float
+        Estimated perimeter length in meters.
+    """
+    contours = find_contours(field_mask.astype(np.uint8), level=0.5)
+    if not contours:
+        return 0.0
+
+    perimeter_m = 0.0
+    for contour in contours:
+        if len(contour) < 2:
+            continue
+
+        deltas = np.diff(contour, axis=0)
+        dy_m = deltas[:, 0] * pixel_size_row_m
+        dx_m = deltas[:, 1] * pixel_size_col_m
+        segment_lengths = np.hypot(dy_m, dx_m)
+        perimeter_m += float(np.sum(segment_lengths))
+
+        # Close the contour explicitly for robust length accounting.
+        close_dy_m = (contour[0, 0] - contour[-1, 0]) * pixel_size_row_m
+        close_dx_m = (contour[0, 1] - contour[-1, 1]) * pixel_size_col_m
+        perimeter_m += float(np.hypot(close_dy_m, close_dx_m))
+
+    return perimeter_m
+
+
+def compute_field_features(mask, field_id, pixel_area_sqm=1.0, pixel_size_m=(1.0, 1.0)):
     """
     Compute geometry features for a single field ID inside an instance mask.
 
@@ -53,6 +94,10 @@ def compute_field_features(mask, field_id, pixel_area_sqm=1.0):
         represents one field instance ID.
     field_id : int
         Field instance ID to isolate and summarize.
+
+    pixel_size_m : tuple[float, float], default (1.0, 1.0)
+        Pixel size as (row_size_m, col_size_m). This allows correct metric
+        perimeter scaling when pixels are anisotropic.
 
     Returns
     -------
@@ -76,6 +121,10 @@ def compute_field_features(mask, field_id, pixel_area_sqm=1.0):
     if area_px == 0:
         return None
 
+    pixel_size_row_m, pixel_size_col_m = pixel_size_m
+    if pixel_size_row_m <= 0 or pixel_size_col_m <= 0:
+        raise ValueError("pixel_size_m must contain positive values")
+
     # Compute intrinsic shape statistics from skimage.regionprops.
     props = regionprops(field_mask.astype(np.uint8))
     if not props:
@@ -85,9 +134,9 @@ def compute_field_features(mask, field_id, pixel_area_sqm=1.0):
     # Preserve metric area downstream by converting pixel area to square meters.
     area_sqm = float(area_px * pixel_area_sqm)
 
-    # Intrinsic perimeter from regionprops is more accurate than grid XOR.
-    perimeter = float(prop.perimeter)
-    if perimeter <= 0:
+    # Contour-based perimeter measured in meters, using row/col pixel sizes.
+    perimeter_m = float(compute_perimeter_m(field_mask, pixel_size_row_m, pixel_size_col_m))
+    if perimeter_m <= 0:
         return None
 
     # Axis-aligned bounding box dimensions for legacy rectangularity.
@@ -97,39 +146,33 @@ def compute_field_features(mask, field_id, pixel_area_sqm=1.0):
 
     axis_bbox_area_px = max(height * width, 1)
 
-    major_axis_length = float(getattr(prop, "axis_major_length", getattr(prop, "major_axis_length", 0.0)))
-    minor_axis_length = float(getattr(prop, "axis_minor_length", getattr(prop, "minor_axis_length", 0.0)))
+    if hasattr(prop, "axis_major_length"):
+        major_axis_length = float(prop.axis_major_length)
+        minor_axis_length = float(prop.axis_minor_length)
+    else:
+        major_axis_length = float(prop.major_axis_length)
+        minor_axis_length = float(prop.minor_axis_length)
     if major_axis_length <= 0 or minor_axis_length <= 0:
         return None
 
-    intrinsic_bbox_area_px = max(major_axis_length * minor_axis_length, 1e-6)
-
     # Compactness: 4πA/P² (closer to 1 is more circle-like). Clamp to 1.0 since
-    # perimeter is pixel-approximate and may otherwise produce slight >1 values.
-    compactness = 4 * np.pi * area_px / (perimeter**2 + 1e-6)
+    # perimeter can still be discretization-approximate and may produce >1 noise.
+    compactness = 4 * np.pi * area_sqm / (perimeter_m**2 + 1e-6)
     compactness = min(compactness, 1.0)
 
     # Rectangularity: fraction of axis-aligned bounding box occupied by the field.
     rectangularity = area_px / (axis_bbox_area_px + 1e-6)
 
-    # Rotation-invariant aspect ratio from intrinsic principal axes.
-    aspect_ratio = minor_axis_length / (major_axis_length + 1e-6)
-
-    # Explicit orientation signal.
-    cardinal_alignment = intrinsic_bbox_area_px / (axis_bbox_area_px + 1e-6)
-
-    # Edge density: boundary complexity per unit area.
-    edge_density = perimeter / (area_px + 1e-6)
+    # Aspect ratio uses major/minor axis lengths and is always >= 1.
+    aspect_ratio = major_axis_length / (minor_axis_length + 1e-6)
 
     # Return only numeric primitives for clean downstream DataFrame serialization.
     return {
         "field_id": int(field_id),
-        "area": area_sqm,
         "area_px": area_px,
-        "perimeter": perimeter,
+        "area_sqm": area_sqm,
+        "perimeter_m": perimeter_m,
         "compactness": float(compactness),
         "rectangularity": float(rectangularity),
         "aspect_ratio": float(aspect_ratio),
-        "edge_density": float(edge_density),
-        "cardinal_alignment": float(cardinal_alignment),
     }

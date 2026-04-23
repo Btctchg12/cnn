@@ -8,7 +8,12 @@ except ImportError:  # fallback for direct execution from this folder
     from field_features import compute_field_features
 
 
-def extract_chip_features(mask, pixel_area_sqm=1.0):
+def extract_chip_features(
+    mask,
+    pixel_area_sqm=1.0,
+    pixel_size_m=(1.0, 1.0),
+    min_field_area_px=0,
+):
     """
     Compute chip-level aggregated geometry features from an instance mask.
 
@@ -19,8 +24,12 @@ def extract_chip_features(mask, pixel_area_sqm=1.0):
         - 0 denotes background pixels
         - each non-zero integer denotes one field instance ID
     pixel_area_sqm : float, default 1.0
-        Area represented by one pixel, in square meters when the source raster
-        has been reprojected into a metric CRS.
+        Area represented by one pixel, in square meters.
+    pixel_size_m : tuple[float, float], default (1.0, 1.0)
+        Pixel size as (row_size_m, col_size_m). Used for perimeter scaling.
+    min_field_area_px : int, default 0
+        Minimum field area in pixels required for a field to be included in
+        chip-level aggregation. Use 0 to keep all valid fields.
 
     Returns
     -------
@@ -34,9 +43,7 @@ def extract_chip_features(mask, pixel_area_sqm=1.0):
     This function aggregates per-field geometry produced by
     `compute_field_features` into one summary row per chip.
 
-    The returned feature dictionary contains metric-area features when
-    `pixel_area_sqm` is meaningful, which is why `mean_area` and
-    `mean_area_sqm` are identical in this module.
+    This function intentionally keeps a small set of stable geometry features.
     """
     # Collect all unique IDs in the mask and drop the background ID 0.
     field_ids = np.unique(mask)
@@ -46,51 +53,74 @@ def extract_chip_features(mask, pixel_area_sqm=1.0):
     if len(field_ids) == 0:
         return None
 
+    if min_field_area_px < 0:
+        raise ValueError("min_field_area_px must be non-negative")
+
     # Compute per-field geometry for each instance ID.
     field_features = []
+    num_invalid_fields = 0
+    num_dropped_small_fields = 0
     for field_id in field_ids:
         # Isolate one field and compute its geometry features.
-        feats = compute_field_features(mask, int(field_id), pixel_area_sqm=pixel_area_sqm)
+        feats = compute_field_features(
+            mask,
+            int(field_id),
+            pixel_area_sqm=pixel_area_sqm,
+            pixel_size_m=pixel_size_m,
+        )
 
         # Skip IDs that produce invalid/empty geometry outputs.
-        if feats is not None:
-            field_features.append(feats)
+        if feats is None:
+            num_invalid_fields += 1
+            continue
 
-    # If every ID failed per-field extraction, stop here.
+        # Optional cleanup: tiny fields have unstable perimeter/shape metrics
+        # and can dominate aggregated chip features in noisy masks.
+        if feats["area_px"] < min_field_area_px:
+            num_dropped_small_fields += 1
+            continue
+
+        field_features.append(feats)
+
+    # If every ID failed extraction or was filtered out, stop here.
     if not field_features:
         return None
 
     # Convert each per-field metric into NumPy arrays for vectorized summaries.
-    areas = np.asarray([f["area"] for f in field_features], dtype=float)
+    areas_sqm = np.asarray([f["area_sqm"] for f in field_features], dtype=float)
     areas_px = np.asarray([f["area_px"] for f in field_features], dtype=float)
+    perimeters_m = np.asarray([f["perimeter_m"] for f in field_features], dtype=float)
     compactnesses = np.asarray([f["compactness"] for f in field_features], dtype=float)
     rectangularities = np.asarray([f["rectangularity"] for f in field_features], dtype=float)
     aspect_ratios = np.asarray([f["aspect_ratio"] for f in field_features], dtype=float)
-    edge_densities = np.asarray([f["edge_density"] for f in field_features], dtype=float)
-    cardinal_alignments = np.asarray([f["cardinal_alignment"] for f in field_features], dtype=float)
 
     # Total labeled field area and full chip area (all pixels in the array).
-    total_field_area = float(np.sum(areas))
+    total_field_area = float(np.sum(areas_sqm))
     chip_area = float(mask.size * pixel_area_sqm)
 
     # Coverage = fraction of chip occupied by labeled fields.
     coverage = total_field_area / (chip_area + 1e-6)
 
-    mean_area = float(np.mean(areas))
-
     chip_features = {
+        # Raw and cleanup diagnostics. `num_fields` below is the post-filter
+        # count used for aggregation.
+        "num_raw_fields": int(len(field_ids)),
+        "num_invalid_fields": int(num_invalid_fields),
+        "num_dropped_small_fields": int(num_dropped_small_fields),
+        "dropped_small_field_fraction": float(num_dropped_small_fields / (len(field_ids) + 1e-6)),
+        "min_field_area_px": int(min_field_area_px),
+
         # Number of valid field instances in the chip.
         "num_fields": len(field_features),
 
-        # Mean field size in square meters.
-        "mean_area": mean_area,
-        # Explicit alias kept for readability in downstream analysis.
-        "mean_area_sqm": mean_area,
+        # Field area summaries.
+        "mean_area_sqm": float(np.mean(areas_sqm)),
+        "median_area_sqm": float(np.median(areas_sqm)),
         # Mean field size in pixels.
         "mean_area_px": float(np.mean(areas_px)),
 
         # Coefficient of variation of area: std/mean, captures size variability.
-        "area_cv": float(np.std(areas) / (np.mean(areas) + 1e-6)),
+        "area_cv": float(np.std(areas_sqm) / (np.mean(areas_sqm) + 1e-6)),
 
         # Share of chip pixels covered by fields.
         "coverage": float(coverage),
@@ -102,7 +132,7 @@ def extract_chip_features(mask, pixel_area_sqm=1.0):
         "mean_aspect_ratio": float(np.mean(aspect_ratios)),
 
         # Fraction of total field area contributed by the largest field.
-        "largest_field_fraction": float(np.max(areas) / (total_field_area + 1e-6)),
+        "largest_field_fraction": float(np.max(areas_sqm) / (total_field_area + 1e-6)),
 
         # Mean shape compactness across fields.
         "mean_compactness": float(np.mean(compactnesses)),
@@ -113,16 +143,8 @@ def extract_chip_features(mask, pixel_area_sqm=1.0):
         # Spread of rectangularity values across fields.
         "std_rectangularity": float(np.std(rectangularities)),
 
-        # Proportion of fields with rectangularity above a heuristic threshold.
-        "prop_rectangular_07": float(np.mean(rectangularities > 0.7)),
-
-        # Mean perimeter-to-area ratio across fields.
-        "mean_edge_density": float(np.mean(edge_densities)),
-
-        # Orientation summary; lower values indicate more rotation away from
-        # the cardinal axes.
-        "mean_cardinal_alignment": float(np.mean(cardinal_alignments)),
-        "median_cardinal_alignment": float(np.median(cardinal_alignments)),
+        # Optional but clean perimeter summary.
+        "mean_perimeter_m": float(np.mean(perimeters_m)),
     }
 
     # One aggregated feature row representing this entire chip.

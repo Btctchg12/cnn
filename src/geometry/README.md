@@ -22,9 +22,12 @@ Each raster should contain:
 - If CRS is geographic, reproject mask to local UTM (centroid-based zone) with nearest-neighbor resampling.
 - Compute `pixel_area_sqm` from raster transform.
 - For each field ID, compute per-field geometry in `field_features.py`.
+- Optionally drop fields smaller than `--min_field_area_px` before chip-level aggregation.
+  The default is `0`, which preserves the unfiltered baseline behavior.
 - Aggregate per-field outputs to chip-level statistics in `chip_features.py`.
 - Attach `chip_id` and `country`.
-- Write one CSV row per valid chip in `extract_features.py`.
+- Write one CSV row per valid chip in `extract_features.py`. Chips with no
+  remaining valid fields after filtering are skipped.
 
 ## Files
 - `field_features.py`: per-field geometry from one instance mask.
@@ -36,57 +39,61 @@ Each raster should contain:
 ## Geometric Feature Dictionary
 
 ### Field-level (per instance)
-- `area`: physical area in square meters (`area_px * pixel_area_sqm`).
 - `area_px`: field area in pixels.
-- `perimeter`: contour perimeter from `regionprops`.
-- `compactness`: `4πA / P²` (clamped to `<= 1.0`).
+- `area_sqm`: physical area in square meters (`area_px * pixel_area_sqm`).
+- `perimeter_m`: contour-based boundary length converted to meters using row/col pixel size.
+- `compactness`: `4πA / P²` using `A=area_sqm` and `P=perimeter_m` (clamped to `<= 1.0`).
 - `rectangularity`: `area_px / axis_aligned_bbox_area_px`.
-- `aspect_ratio`: `minor_axis_length / major_axis_length` (rotation-invariant).
-- `edge_density`: `perimeter / area_px`.
-- `cardinal_alignment`: `(major_axis_length * minor_axis_length) / axis_aligned_bbox_area_px`.
+- `aspect_ratio`: `major_axis_length / minor_axis_length` (always `>= 1`).
 
 ### Chip-level (aggregated output columns)
 - `num_fields`: number of valid fields in chip.
-- `mean_area`: mean field area (sqm).
-- `mean_area_sqm`: explicit sqm alias of `mean_area`.
+- `num_raw_fields`: number of non-background field IDs before cleanup.
+- `num_invalid_fields`: number of field IDs skipped because geometry could not be computed.
+- `num_dropped_small_fields`: number of valid fields removed by the pixel-area threshold.
+- `dropped_small_field_fraction`: share of raw field IDs removed by the pixel-area threshold.
+- `min_field_area_px`: pixel-area threshold used for the run.
+- `mean_area_sqm`: mean field area (sqm).
+- `median_area_sqm`: median field area (sqm).
 - `mean_area_px`: mean field area in pixels.
 - `area_cv`: coefficient of variation of field area.
-- `coverage`: total field area divided by chip area.
-- `fields_per_covered_area`: field count normalized by total covered area.
+- `coverage`: post-filter total field area divided by chip area.
+- `fields_per_covered_area`: post-filter field count normalized by post-filter total covered area.
 - `mean_aspect_ratio`: mean field aspect ratio.
 - `largest_field_fraction`: largest field area divided by total field area.
 - `mean_compactness`: mean compactness.
 - `mean_rectangularity`: mean rectangularity.
 - `std_rectangularity`: rectangularity dispersion.
-- `prop_rectangular_07`: fraction of fields with rectangularity `> 0.7`.
-- `mean_edge_density`: mean edge density.
-- `mean_cardinal_alignment`: mean cardinal alignment.
-- `median_cardinal_alignment`: median cardinal alignment.
+- `mean_perimeter_m` (optional): mean field perimeter in meters.
 
 | Output column | Meaning | Units |
 | --- | --- | --- |
 | `chip_id` | Chip filename stem used as the chip identifier | none |
 | `country` | Country folder name for the chip | none |
+| `num_raw_fields` | Number of non-background field IDs before cleanup | count |
+| `num_invalid_fields` | Number of field IDs skipped because geometry could not be computed | count |
+| `num_dropped_small_fields` | Number of valid fields removed by the pixel-area threshold | count |
+| `dropped_small_field_fraction` | Share of raw field IDs removed by the pixel-area threshold | fraction |
+| `min_field_area_px` | Pixel-area threshold used for the run | pixels |
 | `num_fields` | Number of valid field instances in the chip | count |
-| `mean_area` | Mean field area | $m^2$ |
-| `mean_area_sqm` | Same value as `mean_area`, kept as an explicit metric-area alias | $m^2$ |
+| `mean_area_sqm` | Mean field area | $m^2$ |
+| `median_area_sqm` | Median field area | $m^2$ |
 | `mean_area_px` | Mean field area | pixels |
 | `area_cv` | Coefficient of variation of field area | none |
-| `coverage` | Fraction of chip area covered by labeled fields | fraction |
-| `fields_per_covered_area` | Field count normalized by total covered area | fields / $m^2$ |
-| `mean_aspect_ratio` | Mean intrinsic aspect ratio (`minor_axis_length / major_axis_length`) | none |
+| `coverage` | Fraction of chip area covered by retained labeled fields | fraction |
+| `fields_per_covered_area` | Retained field count normalized by retained total covered area | fields / $m^2$ |
+| `mean_aspect_ratio` | Mean intrinsic aspect ratio (`major_axis_length / minor_axis_length`) | none |
 | `largest_field_fraction` | Largest field area divided by total field area | fraction |
 | `mean_compactness` | Mean compactness across fields | none |
 | `mean_rectangularity` | Mean rectangularity across fields | fraction |
 | `std_rectangularity` | Standard deviation of rectangularity across fields | none |
-| `prop_rectangular_07` | Fraction of fields with rectangularity above 0.7 | fraction |
-| `mean_edge_density` | Mean perimeter-to-area ratio across fields | $m^{-1}$ |
-| `mean_cardinal_alignment` | Mean ratio of intrinsic box area to axis-aligned box area | none |
-| `median_cardinal_alignment` | Median ratio of intrinsic box area to axis-aligned box area | none |
+| `mean_perimeter_m` | Mean field perimeter across fields | $m$ |
 
 ## Critical Architectural Decisions
 - Reproject to local UTM before area/perimeter math so geometric quantities are in metric units and comparable across countries.
 - Use `skimage.measure.regionprops` for intrinsic shape descriptors to reduce orientation bias from axis-aligned-only approximations.
+- Keep the small-field threshold configurable from the CLI so clustering can compare baseline and cleaned feature tables without changing code.
+- Use nearest-neighbor reprojection for masks because field IDs are categorical labels, not continuous image values.
 
 ## How to run the pipeline
 
@@ -98,7 +105,7 @@ pip install -r requirements.txt
 ```
 
 ### 2) Run geometry extraction
-The simplest way to generate the chip-level CSV is:
+The simplest way to generate an unfiltered chip-level CSV is:
 
 ```bash
 python scripts/run_geometry_features.py \
@@ -123,3 +130,49 @@ python scripts/run_geometry_features.py \
 	--max_chips_per_country 1 \
 	--output_csv outputs/geometry_metric_features.csv
 ```
+
+To generate a cleaned feature table, set `--min_field_area_px`. For example,
+this removes field instances smaller than 10 pixels before aggregation:
+
+```bash
+python scripts/run_geometry_features.py \
+	--input_dir data/sample_data \
+	--min_field_area_px 10 \
+	--output_csv outputs/geometry_metric_features_minpx10.csv
+```
+
+### 3) Recommended threshold runs
+For the balanced small subset, generate these thresholded files:
+
+```bash
+python scripts/run_geometry_features.py \
+	--input_dir data/ftwsubset_small \
+	--min_field_area_px 0 \
+	--output_csv outputs/geometry_metric_features_minpx0_04-22.csv
+
+python scripts/run_geometry_features.py \
+	--input_dir data/ftwsubset_small \
+	--min_field_area_px 10 \
+	--output_csv outputs/geometry_metric_features_minpx10_04-22.csv
+
+python scripts/run_geometry_features.py \
+	--input_dir data/ftwsubset_small \
+	--min_field_area_px 25 \
+	--output_csv outputs/geometry_metric_features_minpx25_04-22.csv
+
+python scripts/run_geometry_features.py \
+	--input_dir data/ftwsubset_small \
+	--min_field_area_px 50 \
+	--output_csv outputs/geometry_metric_features_minpx50_04-22.csv
+```
+
+Interpretation:
+- `0`: unfiltered baseline.
+- `10`: conservative cleanup for tiny fragments.
+- `25`: moderate cleanup for more stable shape metrics.
+- `50`: stronger upper sensitivity run; use cautiously because it may remove real smallholder fields.
+
+To run the same extraction on the full `ftwsubset` folder, replace
+`data/ftwsubset_small` with `data/ftwsubset` and update the output filename.
+The current local `data/ftwsubset_small` folder contains 1,746 instance-mask
+chips across 25 country folders.
