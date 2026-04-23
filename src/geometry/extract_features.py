@@ -65,10 +65,19 @@ def get_local_utm_crs(src):
 
 def load_geometry_mask(src):
     """Load a mask and reproject it to a metric CRS when needed."""
+    # Read band 1 as the instance mask: 0 is background, non-zero values are
+    # field instance IDs. We keep this as labels, not as continuous image data.
     mask = src.read(1)
 
+    # Geographic CRS values are in degrees (lat/lon), so direct area/perimeter
+    # calculations would be distorted. Reproject those chips to local UTM first
+    # so pixel dimensions are measured in meters.
     if src.crs is not None and src.crs.is_geographic:
+        # Destination CRS: local UTM zone chosen from this chip's centroid.
         dst_crs = get_local_utm_crs(src)
+
+        # Compute the output raster grid needed to represent the same chip
+        # extent in the destination CRS.
         dst_transform, dst_width, dst_height = calculate_default_transform(
             src.crs,
             dst_crs,
@@ -77,6 +86,8 @@ def load_geometry_mask(src):
             *src.bounds,
         )
 
+        # Allocate the destination mask with the projected shape. The dtype is
+        # preserved so integer field IDs remain integer labels.
         reprojected = np.zeros((dst_height, dst_width), dtype=mask.dtype)
         reproject(
             source=mask,
@@ -85,17 +96,35 @@ def load_geometry_mask(src):
             src_crs=src.crs,
             dst_transform=dst_transform,
             dst_crs=dst_crs,
+            # Nearest-neighbor is required for label masks. Bilinear/cubic
+            # interpolation would blend field IDs and create invalid labels.
             resampling=Resampling.nearest,
         )
 
-        pixel_area_sqm = float(abs(dst_transform.a * dst_transform.e))
-        return reprojected, pixel_area_sqm
+        # The affine transform maps pixel row/column steps to projected
+        # coordinates. Its determinant gives the area of one pixel in m^2.
+        pixel_area_sqm = float(abs(dst_transform.a * dst_transform.e - dst_transform.b * dst_transform.d))
 
-    pixel_area_sqm = float(abs(src.transform.a * src.transform.e))
-    return mask, pixel_area_sqm
+        # Pixel sizes can differ by row/column and may include rotation/shear,
+        # so use vector lengths rather than assuming transform.a/e alone.
+        pixel_size_row_m = float(np.hypot(dst_transform.b, dst_transform.e))
+        pixel_size_col_m = float(np.hypot(dst_transform.a, dst_transform.d))
+        return reprojected, pixel_area_sqm, (pixel_size_row_m, pixel_size_col_m)
+
+    # If the raster is already projected, assume its transform is already in
+    # metric units and compute pixel area/size directly from that transform.
+    pixel_area_sqm = float(abs(src.transform.a * src.transform.e - src.transform.b * src.transform.d))
+    pixel_size_row_m = float(np.hypot(src.transform.b, src.transform.e))
+    pixel_size_col_m = float(np.hypot(src.transform.a, src.transform.d))
+    return mask, pixel_area_sqm, (pixel_size_row_m, pixel_size_col_m)
 
 
-def process_dataset(input_dir, countries = None, max_chips_per_country = None,):
+def process_dataset(
+    input_dir,
+    countries=None,
+    max_chips_per_country=None,
+    min_field_area_px=0,
+):
     """
     Extract chip-level geometry features for all selected chips.
 
@@ -107,6 +136,9 @@ def process_dataset(input_dir, countries = None, max_chips_per_country = None,):
         Optional subset of countries to process.
     max_chips_per_country : int | None, default None
         Optional upper bound of processed chips per country.
+    min_field_area_px : int, default 0
+        Minimum field area in pixels required for inclusion in chip-level
+        aggregation. Use 0 to reproduce the unfiltered baseline.
 
     Returns
     -------
@@ -130,14 +162,19 @@ def process_dataset(input_dir, countries = None, max_chips_per_country = None,):
         try:
             # Read the first raster band as the instance mask.
             with rasterio.open(tif_path) as src:
-                mask, pixel_area_sqm = load_geometry_mask(src)
+                mask, pixel_area_sqm, pixel_size_m = load_geometry_mask(src)
 
             # Convert one mask into one aggregated chip feature dictionary.
-            features = extract_chip_features(mask, pixel_area_sqm=pixel_area_sqm)
+            features = extract_chip_features(
+                mask,
+                pixel_area_sqm=pixel_area_sqm,
+                pixel_size_m=pixel_size_m,
+                min_field_area_px=min_field_area_px,
+            )
 
             # No valid fields in this chip (all background or invalid fields).
             if features is None:
-                print(f"[SKIP] No valid fields: {tif_path.name}")
+                print(f"[SKIP] No valid fields after filtering: {tif_path.name}")
                 continue
 
             # Attach chip metadata used for grouping and traceability.
@@ -197,6 +234,15 @@ def main() -> None:
         default=None,
         help="Optional cap for quick testing.",
     )
+    parser.add_argument(
+        "--min_field_area_px",
+        type=int,
+        default=0,
+        help=(
+            "Minimum field area in pixels to include in chip-level aggregation. "
+            "Use 0 for no small-field filtering."
+        ),
+    )
     args = parser.parse_args()
 
     # Run full extraction workflow.
@@ -204,6 +250,7 @@ def main() -> None:
         input_dir=args.input_dir,
         countries=args.countries,
         max_chips_per_country=args.max_chips_per_country,
+        min_field_area_px=args.min_field_area_px,
     )
 
     # Report summary and exit early if nothing was produced.
