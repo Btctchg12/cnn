@@ -8,193 +8,174 @@ import rasterio
 from rasterio.crs import CRS
 from rasterio.warp import Resampling, calculate_default_transform, reproject
 
-try:
-    # Preferred import when called as part of the src.geometry package.
-    from .chip_features import extract_chip_features
-except ImportError:  # fallback for direct execution from this folder
-    # Fallback import for local script-style execution from geometry/.
-    from chip_features import extract_chip_features
+from chip_features import extract_chip_features
 
 
 def iter_chip_paths(input_dir, countries):
     """
-    Yield (country, tif_path) for all chips under:
-    input_dir/country/label_masks/instance/*.tif
+    Find all instance-mask chip files in the dataset folder.
 
-    Parameters
-    ----------
-    input_dir : Path
-        Root directory that contains one subfolder per country.
-    countries : list[str] | None
-        Optional list of country folder names. If None, all country folders
-        found under ``input_dir`` are used.
+    The dataset is organized by country. This function walks through the FTW folder structure
+    and returns the path to each chip mask.
 
-    Yields
-    ------
-    tuple[str, Path]
-        (country_name, path_to_chip_tif)
+    If no country list is provided, all country folders are used. 
     """
-    # Auto-discover country folders when the caller does not provide a list.
+
+    # If no countries are specified, use every folder by default 
     if countries is None:
-        countries = [p.name for p in input_dir.iterdir() if p.is_dir()]
+        countries = [folder.name for folder in input_dir.iterdir() if folder.is_dir()]
 
-    # Iterate country-by-country so downstream processing can be capped/logged.
+    # Process one country at a time 
     for country in countries:
-        # Expected FTW layout for instance-mask chips.
-        chip_dir = input_dir / country / "label_masks" / "instance"
+        # Expected FTW layout for instance-mask chips
+        chip_folder = input_dir / country / "label_masks" / "instance"
 
-        # Skip missing countries/folders gracefully.
-        if not chip_dir.exists():
-            print(f"[WARN] Missing chips folder for {country}: {chip_dir}")
+        # Skip countries that do not contain the expected folder
+        if not chip_folder.exists():
+            print(f"[WARN] Missing chips folder for {country}: {chip_folder}")
             continue
 
-        # Yield chips in sorted order for deterministic processing.
-        for tif_path in sorted(chip_dir.glob("*.tif")):
-            yield country, tif_path
+        # Find every .tif mask file in sorted order and yield 
+        for chip_path in sorted(chip_folder.glob("*.tif")):
+            yield country, chip_path
 
 
 def get_local_utm_crs(src):
-    """Build a local UTM CRS from the raster centroid."""
+    """
+    Compute an appropriate local UTM coordinate system for a raster.
+
+    The raster center location is used to determine the correct UTM zone.
+    This allows area and distance measurements to be computed in meters
+    instead of geographic degrees.
+    """
+
+    # Get the geographic boundaries of the raster
     bounds = src.bounds
-    lon = (bounds.left + bounds.right) / 2.0
-    lat = (bounds.bottom + bounds.top) / 2.0
-    zone = int(floor((lon + 180.0) / 6.0)) + 1
-    epsg = 32600 + zone if lat >= 0 else 32700 + zone
+
+    # Compute the center longitude of the raster 
+    center_lon = (bounds.left + bounds.right) / 2.0
+
+    # Compute the center latitude of the raster
+    center_lat = (bounds.bottom + bounds.top) / 2.0
+
+    # Convert longitude into a UTM zone number. Each UTM zone covers 6 deg of long
+    utm_zone = int(floor((center_lon + 180.0) / 6.0)) + 1
+    
+    # EPSG codes for UTM zones differ by hemisphere: 326xx for northern, 327xx for southern
+    epsg = 32600 + utm_zone if center_lat >= 0 else 32700 + utm_zone
     return CRS.from_epsg(epsg)
 
 
 def load_geometry_mask(src):
-    """Load a mask and reproject it to a metric CRS when needed."""
-    # Read band 1 as the instance mask: 0 is background, non-zero values are
-    # field instance IDs. We keep this as labels, not as continuous image data.
-    mask = src.read(1)
+    """
+    Load one instance mask and get its real-world pixel measurements.
 
-    # Geographic CRS values are in degrees (lat/lon), so direct area/perimeter
-    # calculations would be distorted. Reproject those chips to local UTM first
-    # so pixel dimensions are measured in meters.
+    If the mask is stored in latitude/longitude degrees, it is reprojected
+    to a local UTM coordinate system first. This makes area and perimeter
+    calculations use meters instead of degrees.
+
+    Returns the mask, pixel area in square meters, and pixel size in meters.
+    """
+
+    original_mask = src.read(1)
+
+    # Reproject if raster uses lat/lon coordinates
     if src.crs is not None and src.crs.is_geographic:
-        # Destination CRS: local UTM zone chosen from this chip's centroid.
-        dst_crs = get_local_utm_crs(src)
+        # Choose a local UTM CRS based on the chip location
+        target_crs = get_local_utm_crs(src)
 
-        # Compute the output raster grid needed to represent the same chip
-        # extent in the destination CRS.
-        dst_transform, dst_width, dst_height = calculate_default_transform(
+        # Create output grid for the reprojected mask 
+        target_transform, target_width, target_height = calculate_default_transform(
             src.crs,
-            dst_crs,
+            target_crs,
             src.width,
             src.height,
-            *src.bounds,
+            *src.bounds
         )
 
-        # Allocate the destination mask with the projected shape. The dtype is
-        # preserved so integer field IDs remain integer labels.
-        reprojected = np.zeros((dst_height, dst_width), dtype=mask.dtype)
+        reprojected_mask = np.zeros((target_height, target_width), dtype=original_mask.dtype)
+
+        # Reproject mask into metric coordinate system use nearest-neighbor interpolation to preserve discrete field IDs
         reproject(
-            source=mask,
-            destination=reprojected,
+            source=original_mask,
+            destination=reprojected_mask,
             src_transform=src.transform,
             src_crs=src.crs,
-            dst_transform=dst_transform,
-            dst_crs=dst_crs,
-            # Nearest-neighbor is required for label masks. Bilinear/cubic
-            # interpolation would blend field IDs and create invalid labels.
-            resampling=Resampling.nearest,
+            dst_transform=target_transform,
+            dst_crs=target_crs,
+            resampling=Resampling.nearest
         )
 
-        # The affine transform maps pixel row/column steps to projected
-        # coordinates. Its determinant gives the area of one pixel in m^2.
-        pixel_area_sqm = float(abs(dst_transform.a * dst_transform.e - dst_transform.b * dst_transform.d))
+        # COmpute real world area and size of one pixel 
+        pixel_area_sqm = float(abs(target_transform.a * target_transform.e - target_transform.b * target_transform.d))
+        pixel_height_m = float(np.hypot(target_transform.b, target_transform.e))
+        pixel_width_m = float(np.hypot(target_transform.a, target_transform.d))
+        
+        return reprojected_mask, pixel_area_sqm, (pixel_height_m, pixel_width_m)
 
-        # Pixel sizes can differ by row/column and may include rotation/shear,
-        # so use vector lengths rather than assuming transform.a/e alone.
-        pixel_size_row_m = float(np.hypot(dst_transform.b, dst_transform.e))
-        pixel_size_col_m = float(np.hypot(dst_transform.a, dst_transform.d))
-        return reprojected, pixel_area_sqm, (pixel_size_row_m, pixel_size_col_m)
-
-    # If the raster is already projected, assume its transform is already in
-    # metric units and compute pixel area/size directly from that transform.
+    # If the raster is already projected use its existing transform
     pixel_area_sqm = float(abs(src.transform.a * src.transform.e - src.transform.b * src.transform.d))
-    pixel_size_row_m = float(np.hypot(src.transform.b, src.transform.e))
-    pixel_size_col_m = float(np.hypot(src.transform.a, src.transform.d))
-    return mask, pixel_area_sqm, (pixel_size_row_m, pixel_size_col_m)
+    pixel_height_m = float(np.hypot(src.transform.b, src.transform.e))
+    pixel_width_m = float(np.hypot(src.transform.a, src.transform.d))
+    return original_mask, pixel_area_sqm, (pixel_height_m, pixel_width_m)
 
 
-def process_dataset(
-    input_dir,
-    countries=None,
-    max_chips_per_country=None,
-    min_field_area_px=0,
-):
+def process_dataset(input_dir, countries=None, max_chips_per_country=None, min_field_area_px=0):
     """
-    Extract chip-level geometry features for all selected chips.
+    Run geometry feature extraction on a group of chips.
 
-    Parameters
-    ----------
-    input_dir : Path
-        Root input directory containing country subfolders.
-    countries : list[str] | None, default None
-        Optional subset of countries to process.
-    max_chips_per_country : int | None, default None
-        Optional upper bound of processed chips per country.
-    min_field_area_px : int, default 0
-        Minimum field area in pixels required for inclusion in chip-level
-        aggregation. Use 0 to reproduce the unfiltered baseline.
+    This function finds chip masks, loads each mask, computes chip-level
+    geometry features, and stores the results in one DataFrame.
 
-    Returns
-    -------
-    pd.DataFrame
-        One row per successfully processed chip with metadata columns
-        (`chip_id`, `country`) followed by extracted feature columns.
+    Returns an empty DataFrame if no chips are successfully processed.
     """
-    # Collect one dictionary of features per processed chip.
-    rows = []
 
-    # Track per-country processed counts for optional capping.
-    country_counts = {}
+    chip_feature_rows = []
 
-    # Iterate all target chip files discovered by folder traversal.
-    for country, tif_path in iter_chip_paths(input_dir, countries):
-        # Respect optional per-country cap for quicker/debug runs.
+    # Track how many chips have been processed for each country 
+    processed_counts_by_country = {}
+
+    for country, chip_path in iter_chip_paths(input_dir, countries):
+        # If a maximum number of chips per country is set, stop once limit is reached
         if max_chips_per_country is not None:
-            if country_counts.get(country, 0) >= max_chips_per_country:
+            already_processed = processed_counts_by_country.get(country, 0)
+
+            if already_processed >= max_chips_per_country:
                 continue
 
         try:
-            # Read the first raster band as the instance mask.
-            with rasterio.open(tif_path) as src:
+            # Read the first raster band as the instance mask
+            with rasterio.open(chip_path) as src:
                 mask, pixel_area_sqm, pixel_size_m = load_geometry_mask(src)
 
-            # Convert one mask into one aggregated chip feature dictionary.
+            # Convert  mask into one aggregated chip feature dictionary
             features = extract_chip_features(
                 mask,
                 pixel_area_sqm=pixel_area_sqm,
                 pixel_size_m=pixel_size_m,
-                min_field_area_px=min_field_area_px,
+                min_field_area_px=min_field_area_px
             )
 
-            # No valid fields in this chip (all background or invalid fields).
+            # Skip chip if no valid fields were found 
             if features is None:
-                print(f"[SKIP] No valid fields after filtering: {tif_path.name}")
+                print(f"[SKIP] No valid fields after filtering: {chip_path.name}")
                 continue
 
-            # Attach chip metadata used for grouping and traceability.
-            features["chip_id"] = tif_path.stem
+            # Attach chip metadata
+            features["chip_id"] = chip_path.stem
             features["country"] = country
 
-            # Keep this chip row in the final dataset.
-            rows.append(features)
-
-            # Increment per-country processed count.
-            country_counts[country] = country_counts.get(country, 0) + 1
+            chip_feature_rows.append(features)
+            processed_counts_by_country[country] = processed_counts_by_country.get(country, 0) + 1
 
         except Exception as e:
-            # Continue processing other chips even if one chip fails.
-            print(f"[ERROR] Failed on {tif_path}: {e}")
+            # Report error and continue processing 
+            print(f"[ERROR] Failed on {chip_path}: {e}")
 
-    # Build tabular output (empty if no chip succeeded).
-    df = pd.DataFrame(rows)
+    # Create df with all chip features 
+    df = pd.DataFrame(chip_feature_rows)
 
-    # Keep metadata columns first for readability in CSV output.
+    # Keep metadata columns first
     if not df.empty:
         ordered_cols = ["chip_id", "country"] + [
             c for c in df.columns if c not in {"chip_id", "country"}
@@ -205,35 +186,50 @@ def process_dataset(
 
 
 def main() -> None:
-    """CLI entrypoint for chip-level geometry feature extraction."""
-    # Define command-line interface.
+    """Run the full geometry feature extraction pipeline from command line.
+    
+    This funciton reads user arguments, process the selected chips,
+    and save final output as a CSV file. 
+    """
+    
+    # Create command-line argument parser 
     parser = argparse.ArgumentParser(
         description="Extract chip-level geometry features from FTW instance masks."
     )
+
+    # Path to the FTW dataset folder
     parser.add_argument(
         "--input_dir",
         type=Path,
         required=True,
         help="Root folder containing country folders.",
     )
+
+    # Output CSV path
     parser.add_argument(
         "--output_csv",
         type=Path,
         required=True,
         help="Where to save the extracted CSV.",
     )
+
+    # Optional subset of countries to process
     parser.add_argument(
         "--countries",
         nargs="*",
         default=None,
         help="Optional list of countries to process.",
     )
+
+    # Optional limit for faster debugging and testing
     parser.add_argument(
         "--max_chips_per_country",
         type=int,
         default=None,
         help="Optional cap for quick testing.",
     )
+
+    # Optional filter to remove tiny fields that are below a certain area threshold in pixels
     parser.add_argument(
         "--min_field_area_px",
         type=int,
@@ -243,24 +239,28 @@ def main() -> None:
             "Use 0 for no small-field filtering."
         ),
     )
+
+    # Read user arguments from command line
     args = parser.parse_args()
 
-    # Run full extraction workflow.
+    # Run full extraction workflow
     df = process_dataset(
         input_dir=args.input_dir,
         countries=args.countries,
         max_chips_per_country=args.max_chips_per_country,
-        min_field_area_px=args.min_field_area_px,
+        min_field_area_px=args.min_field_area_px
     )
 
-    # Report summary and exit early if nothing was produced.
+    # Report summary and exit early if nothing was produced
     print(f"Processed {len(df)} chips.")
     if df.empty:
         print("[WARN] No output rows generated.")
         return
 
-    # Ensure output folder exists before writing CSV.
+    # Create output folder if it does not already exist
     args.output_csv.parent.mkdir(parents=True, exist_ok=True)
+    
+    # Save final features to CSV
     df.to_csv(args.output_csv, index=False)
     print(f"Saved features to {args.output_csv}")
 
