@@ -1,4 +1,5 @@
 import argparse
+import traceback
 from math import floor
 from pathlib import Path
 
@@ -170,7 +171,8 @@ def process_dataset(input_dir, countries=None, max_chips_per_country=None, min_f
 
         except Exception as e:
             # Report error and continue processing 
-            print(f"[ERROR] Failed on {chip_path}: {e}")
+            print(f"[ERROR] Failed on {chip_path}:")
+            traceback.print_exc()
 
     # Create df with all chip features 
     df = pd.DataFrame(chip_feature_rows)

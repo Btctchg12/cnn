@@ -79,7 +79,7 @@ def extract_chip_features(mask, pixel_area_sqm=1.0, pixel_size_m=(1.0, 1.0), min
         "min_field_area_px": int(min_field_area_px),
 
         # Number of valid field instances in the chip
-        "num_fields": len(num_valid_fields),
+        "num_fields": num_valid_fields,
 
         # Field area summaries
         "mean_area_sqm": float(np.mean(areas_sqm)),
