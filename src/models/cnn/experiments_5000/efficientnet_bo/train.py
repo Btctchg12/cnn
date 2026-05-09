@@ -19,14 +19,8 @@ from sklearn.metrics import (
     confusion_matrix,
 )
 
-# ------------------------------------------------------------
-# Path setup
-# ------------------------------------------------------------
-
 CURRENT_FILE = Path(__file__).resolve()
 
-# train.py is located at:
-# src/models/cnn/experiments_5000/efficientnet_b0/train.py
 PROJECT_ROOT = CURRENT_FILE.parents[5]
 EXPERIMENT_DIR = CURRENT_FILE.parents[1]
 
@@ -34,11 +28,6 @@ sys.path.append(str(EXPERIMENT_DIR))
 
 from cnn_dataset_5000 import FTWCNNDataset5000
 from model import EfficientNetB0Classifier
-
-
-# ------------------------------------------------------------
-# Settings
-# ------------------------------------------------------------
 
 TRAIN_CSV = PROJECT_ROOT / "data" / "split" / "train_5000.csv"
 VAL_CSV = PROJECT_ROOT / "data" / "split" / "validation_5000.csv"
@@ -50,8 +39,6 @@ OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 NUM_CLASSES = 3
 BATCH_SIZE = 32
 EPOCHS = 30
-
-# Same setting as the 2300 EfficientNet-B0 experiment
 LEARNING_RATE = 5e-5
 
 WEIGHT_DECAY = 1e-4
@@ -61,11 +48,6 @@ PRETRAINED = True
 
 IMAGE_SIZE = (224, 224)
 NUM_WORKERS = 0
-
-
-# ------------------------------------------------------------
-# Helper functions
-# ------------------------------------------------------------
 
 def set_seed(seed):
     random.seed(seed)
@@ -231,11 +213,6 @@ def evaluate(model, dataloader, criterion, device, epoch, split_name="Validation
     }
 
     return results
-
-
-# ------------------------------------------------------------
-# Main training
-# ------------------------------------------------------------
 
 def main():
     set_seed(RANDOM_SEED)

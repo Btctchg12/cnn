@@ -1,0 +1,4 @@
+model,accuracy,macro_f1,weighted_f1,balanced_accuracy
+resnet18,0.8115,0.7664,0.806,0.7356
+efficientnet_b0,0.7857,0.7519,0.7873,0.7628
+resnet50,0.7817,0.7442,0.7815,0.7388

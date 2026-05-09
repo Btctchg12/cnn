@@ -18,14 +18,8 @@ from sklearn.metrics import (
 )
 
 
-# ------------------------------------------------------------
-# Path setup
-# ------------------------------------------------------------
-
 CURRENT_FILE = Path(__file__).resolve()
 
-# evaluate.py is located at:
-# src/models/cnn/experiments_2300/resnet50/evaluate.py
 PROJECT_ROOT = CURRENT_FILE.parents[5]
 EXPERIMENT_DIR = CURRENT_FILE.parents[1]
 
@@ -35,14 +29,8 @@ from cnn_dataset_2300 import FTWCNNDataset2300
 from model import ResNet50Classifier
 
 
-# ------------------------------------------------------------
-# Settings
-# ------------------------------------------------------------
-
 SPLIT_TO_EVALUATE = "test"
-# options:
-# "validation"
-# "test"
+
 
 DATA_ROOT = PROJECT_ROOT / "parent"
 
@@ -63,10 +51,6 @@ PRETRAINED = True
 
 CLASS_NAMES = ["cluster_0", "cluster_1", "cluster_2"]
 
-
-# ------------------------------------------------------------
-# Helper functions
-# ------------------------------------------------------------
 
 def get_device():
     if torch.cuda.is_available():
@@ -185,10 +169,6 @@ def evaluate_model(model, dataloader, device):
 
     return results
 
-
-# ------------------------------------------------------------
-# Main
-# ------------------------------------------------------------
 
 def main():
     device = get_device()

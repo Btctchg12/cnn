@@ -19,14 +19,7 @@ from sklearn.metrics import (
     confusion_matrix,
 )
 
-# ------------------------------------------------------------
-# Path setup
-# ------------------------------------------------------------
-
 CURRENT_FILE = Path(__file__).resolve()
-
-# train.py is located at:
-# src/models/cnn/experiments_2300/simple_cnn/train.py
 PROJECT_ROOT = CURRENT_FILE.parents[5]
 EXPERIMENT_DIR = CURRENT_FILE.parents[1]
 
@@ -35,10 +28,6 @@ sys.path.append(str(EXPERIMENT_DIR))
 from cnn_dataset_2300 import FTWCNNDataset2300
 from model import SimpleCNN
 
-
-# ------------------------------------------------------------
-# Settings
-# ------------------------------------------------------------
 
 TRAIN_CSV = PROJECT_ROOT / "data" / "split" / "train_2300.csv"
 VAL_CSV = PROJECT_ROOT / "data" / "split" / "validation_2300.csv"
@@ -56,11 +45,6 @@ RANDOM_SEED = 42
 USE_WEIGHTED_LOSS = True
 IMAGE_SIZE = (224, 224)
 NUM_WORKERS = 0
-
-
-# ------------------------------------------------------------
-# Helper functions
-# ------------------------------------------------------------
 
 def set_seed(seed):
     random.seed(seed)
@@ -226,10 +210,6 @@ def evaluate(model, dataloader, criterion, device, epoch, split_name="Validation
 
     return results
 
-
-# ------------------------------------------------------------
-# Main training
-# ------------------------------------------------------------
 
 def main():
     set_seed(RANDOM_SEED)

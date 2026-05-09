@@ -5,10 +5,6 @@ from torchvision.models import efficientnet_b0, EfficientNet_B0_Weights
 
 
 def adapt_first_conv_for_multichannel(conv_layer, in_channels):
-    """
-    Adapt pretrained EfficientNet-B0 first conv layer from 3 input channels
-    to the number of channels in our tif input.
-    """
     old_weight = conv_layer.weight.data
 
     out_channels = conv_layer.out_channels
