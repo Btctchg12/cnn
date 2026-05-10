@@ -2,4 +2,7 @@ numpy
 pandas
 rasterio
 scikit-image
-
+scikit-learn
+matplotlib
+torch
+torchvision
