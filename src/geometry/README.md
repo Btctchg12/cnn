@@ -2,287 +2,250 @@
 
 ## Overview
 
-The geometry module is a preprocessing pipeline that extracts quantitative field-level geometry from agricultural instance-mask rasters and aggregates them into chip-level summary statistics. Its purpose is to create standardized, metric-consistent geometric features for downstream clustering and classification tasks.
+The geometry module is a preprocessing pipeline that extracts quantitative geometry features from agricultural instance-mask rasters and aggregates them into chip-level summary statistics for downstream clustering and classification tasks.
 
-**Key workflow**: Instance mask (GeoTIFF) → Field geometry computation → Reprojection to UTM → Optional filtering by field size → Chip-level aggregation → CSV output (one row per chip)
+Workflow:  
+Instance mask (GeoTIFF) → Field geometry extraction → Optional reprojection to UTM → Small-field filtering → Chip-level aggregation → CSV output
 
-## Architecture
+---
 
-### Module Structure
+# Module Structure
 
 The geometry module consists of three core Python files:
 
-- **[field_features.py](field_features.py)**: Computes geometry measurements for individual fields within a mask
-- **[chip_features.py](chip_features.py)**: Aggregates per-field measurements into chip-level summary statistics
-- **[extract_features.py](extract_features.py)**: Orchestrates the full extraction pipeline (I/O, reprojection, dataset traversal, CLI)
+- `field_features.py`
+  Computes geometry measurements for individual fields within a mask.
 
-Each file has a single, well-defined responsibility. The pipeline is called through the `main()` function in `extract_features.py`.
+- `chip_features.py` 
+  Aggregates field-level measurements into chip-level summary statistics.
 
-### Data Flow
+- `extract_features.py`  
+  Runs the full extraction pipeline, including dataset traversal, reprojection, filtering, aggregation, and CSV export.
+
+The pipeline is executed through the `process_dataset()` function in `extract_features.py`.
+
+---
+
+# Data Flow
 
 ```
 Dataset Discovery
     ↓
-For each chip:
-  1. Load instance mask from GeoTIFF
-  2. [Reprojection] If geographic CRS → reproject to local UTM
-  3. Extract per-field geometry (area, perimeter, compactness, etc.)
-  4. [Filtering] Drop invalid fields, then drop small fields below threshold
-  5. Aggregate remaining fields → chip-level statistics
-  6. Attach metadata (chip_id, country)
+Load instance mask
     ↓
-Concatenate all chips → DataFrame
+(Optional) Reproject to local UTM
+    ↓
+Extract per-field geometry
+    ↓
+Remove invalid or small fields
+    ↓
+Aggregate chip-level statistics
     ↓
 Save to CSV
 ```
 
-The pipeline is robust to failures: errors on individual chips are logged and skipped rather than halting processing.
+The pipeline is robust to individual chip failures: problematic chips are logged and skipped without stopping the full extraction process.
 
-## Input Dataset Structure
+---
 
-The module expects data organized as follows:
+# Expected Dataset Structure
 
 ```
-input_dir/
-├── <country_1>/
-│   ├── label_masks/
-│   │   └── instance/
-│   │       ├── chip_001.tif
-│   │       ├── chip_002.tif
-│   │       └── ...
-│   └── (other directories are ignored)
-├── <country_2>/
-│   ├── label_masks/
-│   │   └── instance/
-│   │       └── ...
-└── ...
+input_dir/ 
+├── <country>/ 
+│   ├── label_masks/ 
+│   │   └── instance/ 
+│   │       ├── chip_001.tif 
+│   │       └── ... └── ... 
 ```
+Each .tif file should:
+- contain an instance mask in band 1,
+- use integer-valued field IDs,
+- use 0 for background,
+- and contain a valid geospatial CRS.
 
-### Raster Specification
+---
 
-Each TIF file (`*.tif`) in the `instance/` folder must:
-- Contain at least one band
-- Have band 1 treated as the instance mask
-- Use integer dtype (uint8, uint16, or uint32 typical)
-- Have pixel values where:
-  - `0` = background (unlabeled area)
-  - `1 to N` = field instance IDs (each unique non-zero ID is a separate field)
-- Have a valid geospatial CRS defined (geographic lat/lon or projected)
+# Coordinate Systems and Reprojection
 
-### Coordinate Reference Systems (CRS)
+If rasters use geographic coordinates (lat/lon), the pipeline automatically reprojects them into local UTM coordinate systems before geometry calculations.
 
-The module handles two scenarios:
+This ensures:
+- area and perimeter are measured in meters rather than degrees,
+- measurements are comparable across countries,
+- and field IDs remain discrete through nearest-neighbor resampling.
 
-1. **Geographic CRS (lat/lon)**: Automatically reprojected to local UTM before measurements
-   - UTM zone determined by raster centroid longitude
-   - Resampling uses nearest-neighbor (preserves discrete field IDs)
-   - Pixel measurements (area, perimeter) computed in metric units
+Projected rasters are used directly without reprojection.
 
-2. **Already projected (e.g., UTM, local survey coordinates)**: Used as-is
-   - Pixel measurements computed directly from raster transform
+---
 
-This design ensures that:
-- Area and perimeter computations are always in meters, not degrees
-- Results are directly comparable across geographic regions
-- Field IDs are never interpolated or smoothed during reprojection
+# Field-Level Features
 
-## Field-Level Features
+The compute_field_features() function computes geometry measurements independently for each field ID.
 
-The `compute_field_features()` function measures each field (unique non-zero ID) independently:
+| Feature | Description |
+|---|---|
+| area_px | Field area in pixels |
+| area_sqm | Field area in square meters |
+| perimeter_m | Boundary perimeter length |
+| compactness | Circularity measure using area and perimeter |
+| rectangularity | Ratio of field area to bounding-box area |
+| aspect_ratio | Ratio of major to minor axis length |
 
-| Feature | Computation | Notes |
-|---------|-------------|-------|
-| `area_px` | Count of field pixels | Integer pixel count |
-| `area_sqm` | `area_px × pixel_area_sqm` | Converted to square meters after reprojection |
-| `perimeter_m` | Traced contour boundary length | Uses `skimage.find_contours` + pixel distance conversion; includes closing segment |
-| `compactness` | $\frac{4\pi \cdot \text{area\_sqm}}{\text{perimeter\_m}^2}$ | Range [0, 1]; clamped ≤ 1.0; measures circularity (1 = perfect circle) |
-| `rectangularity` | $\frac{\text{area\_px}}{\text{bbox\_area\_px}}$ | Ratio of field area to axis-aligned bounding box; range [0, 1]; measures fill of bounding box |
-| `aspect_ratio` | $\frac{\text{major\_axis\_length}}{\text{minor\_axis\_length}}$ | Always ≥ 1; computed via `skimage.regionprops`; invariant to field orientation |
+Invalid fields (e.g. zero area or invalid geometry) are excluded from downstream aggregation.
 
-**Validity**: A field returns `None` if:
-- Area is 0 (no pixels match the field ID)
-- Perimeter is 0 or could not be computed
-- Bounding box has zero height or width
-- Major/minor axis lengths are invalid
+---
 
-Invalid fields are excluded from chip-level summaries.
+# Chip-Level Features
 
-## Chip-Level Features
+After filtering, field-level measurements are aggregated into chip-level statistics.
 
-After filtering, the module aggregates valid field measurements into chip-level statistics:
+Main outputs include:
 
-| Feature | Computation | Meaning |
-|---------|-------------|---------|
-| `num_raw_fields` | Count of non-zero IDs | Before any filtering; diagnostic only |
-| `num_invalid_fields` | Count of fields with missing geometry | Fields that returned `None`; diagnostic |
-| `num_dropped_small_fields` | Count of valid fields below threshold | Diagnostic; shows filtering impact |
-| `dropped_small_field_fraction` | Dropped / raw | Fraction removed by small-field filter |
-| `min_field_area_px` | Threshold value used | Recorded for reproducibility |
-| `num_fields` | Valid fields remaining | After both invalid and small-field filtering |
-| `mean_area_sqm` | Mean of field areas | Using retained fields only |
-| `median_area_sqm` | Median of field areas | Using retained fields only |
-| `mean_area_px` | Mean of field areas in pixels | Before metric conversion |
-| `area_cv` | $\frac{\text{std(areas)}}{\text{mean(areas)}}$ | Coefficient of variation; measures field size heterogeneity |
-| `coverage` | $\frac{\text{total\_field\_area\_sqm}}{\text{chip\_area\_sqm}}$ | Fraction of chip covered by retained fields |
-| `fields_per_covered_area` | $\frac{\text{num\_fields}}{\text{total\_field\_area\_sqm}}$ | Field density (count per sq. meter); fragmentation measure |
-| `mean_aspect_ratio` | Mean of field aspect ratios | Elongation of fields; >1 indicates rectangular shapes |
-| `largest_field_fraction` | $\frac{\max(\text{areas})}{\text{total\_field\_area}}$ | Dominance; fraction of area in largest field |
-| `mean_compactness` | Mean of field compactness values | Average circularity; used for clustering |
-| `mean_rectangularity` | Mean of rectangularity values | Regularity of field boundaries |
-| `std_rectangularity` | Std. dev. of rectangularity | Dispersion of boundary regularity |
-| `mean_perimeter_m` | Mean of field perimeter lengths | Average boundary complexity |
+| Feature | Description |
+|---|---|
+| num_raw_fields | Total fields detected before filtering |
+| num_invalid_fields | Fields with invalid/empty geometry |
+| num_dropped_small_fields | Fields removed due to size threshold |
+| dropped_small_field_fraction | Fraction of fields dropped |
+| min_field_area_px | Threshold setting (for reproducibility) |
+| num_fields | Number of valid fields after filtering |
+| mean_area_sqm | Mean field area |
+| median_area_sqm | Median field area |
+| mean_area_px | Mean field area in pixels |
+| area_cv | Field size variation (coefficient of variation) |
+| coverage | Fraction of chip covered by fields |
+| fields_per_covered_area | Field density / fragmentation |
+| largest_field_fraction | Dominance of largest field |
+| mean_compactness | Average field compactness |
+| mean_rectangularity | Average field regularity |
+| std_rectangularity | Variation in field regularity |
+| mean_aspect_ratio | Average field elongation |
+| mean_perimeter_m | Average field perimeter |
 
-Additionally, all rows include:
-- `chip_id`: filename stem (without `.tif` extension) — serves as unique chip identifier
-- `country`: country folder name — used for dataset stratification
+---
 
-**Note**: A chip produces no output row if it has zero valid fields after filtering.
+# Small-Field Filtering
 
-## Filtering and Validation Logic
+The pipeline optionally removes fields smaller than a specified pixel threshold:
 
-The module applies two stages of filtering:
+```area_px < min_field_area_px ```
 
-### Stage 1: Invalid Field Removal
-Fields where geometry computation fails (returns `None`) are excluded. This happens when:
-- Field ID is not present in the mask
-- Perimeter calculation fails
-- Bounding box is degenerate (zero height or width)
-- Axis measurements are unavailable or invalid
+This is used to reduce segmentation noise and unstable tiny regions before aggregation.
 
-### Stage 2: Small-Field Threshold
-After computing geometry, fields with `area_px < min_field_area_px` are removed. This parameter is:
-- User-configurable via CLI (default = 0, no filtering)
-- Applied consistently to all chips
-- Recorded in output CSV for traceability
-- Useful for removing segmentation artifacts while preserving real smallholder plots
+The threshold:
+- is user-configurable,
+- recorded in the output CSV,
+- and applied consistently across all chips.
 
-**Design rationale**: Filtering happens *after* validity checking and *before* chip aggregation. This allows threshold to be varied without re-running the expensive geometry computation. The diagnostic counts enable analysis of filtering impact without re-processing.
+---
 
-## Reprojection Details
-
-When a raster uses geographic (lat/lon) CRS:
-
-1. **UTM zone selection**: Determined from raster center:
-   - Center longitude maps to UTM zone (6° per zone, numbered 1–60)
-   - Center latitude determines hemisphere (EPSG 326xx for North, 327xx for South)
-
-2. **Resampling**: Uses nearest-neighbor (`Resampling.nearest`)
-   - Preserves discrete field IDs during transformation
-   - Avoids interpolation that would blur field boundaries or create non-integer IDs
-
-3. **Pixel measurements**: Computed from the target (UTM) transform:
-   - `pixel_area_sqm`: computed from determinant of affine transform
-   - `pixel_height_m`, `pixel_width_m`: computed as Euclidean norms of transform rows
-
-4. **Perimeter calculation**: Contours traced on reprojected mask, distances computed using target pixel sizes
-
-This ensures all geometric measurements use metric coordinates and are comparable across datasets.
+# Running the Pipeline
 
 ## CLI Usage
 
-Run the extraction pipeline from the project root via Python's module execution:
+Run from the project root:
 
 ```bash
-cd /path/to/project
 python -m src.geometry.extract_features \
-    --input_dir <path_to_data> \
-    --output_csv <output_path> \
-    [--countries country1 country2 ...] \
-    [--max_chips_per_country N] \
-    [--min_field_area_px threshold]
+    --input_dir data/ftwsubset_final \
+    --output_csv outputs/features.csv
 ```
 
-Or if importing into a script/notebook:
+Optional arguments:
 
-```python
-from src.geometry.extract_features import process_dataset
-from pathlib import Path
-
-df = process_dataset(
-    input_dir=Path("data/ftwsubset"),
-    countries=["france", "kenya"],
-    max_chips_per_country=100,
-    min_field_area_px=10
-)
-df.to_csv("output.csv", index=False)
-```
-
-### CLI Arguments
-
-| Argument | Type | Required | Default | Description |
-|----------|------|----------|---------|-------------|
-| `--input_dir` | Path | Yes | — | Root folder containing country subfolders with `label_masks/instance/*.tif` |
-| `--output_csv` | Path | Yes | — | Output CSV file path (parent directories created if needed) |
-| `--countries` | List | No | all folders | Specific countries to process (space-separated list); if omitted, all country folders discovered |
-| `--max_chips_per_country` | Int | No | None | Cap on chips processed per country (useful for quick testing) |
-| `--min_field_area_px` | Int | No | 0 | Minimum field area in pixels to include in aggregation; 0 = no filtering |
-
-### Example Commands
-
-**Minimal (baseline, unfiltered):**
 ```bash
+--countries <country1> <country2> ...  # Subset of countries to process
+--max_chips_per_country <N>            # Max chips per country (for quick testing)
+--min_field_area_px <N>                # Minimum field size threshold in pixels (default: 0)
+```
+
+---
+
+# Example Commands
+
+## Baseline extraction
+
+```
 python -m src.geometry.extract_features \
     --input_dir data/ftwsubset \
-    --output_csv outputs/features_baseline.csv
+    --output_csv outputs/features.csv
 ```
 
-**Specific countries only:**
-```bash
+## Small-field filtering
+
+```
 python -m src.geometry.extract_features \
     --input_dir data/ftwsubset \
-    --countries france kenya rwanda \
-    --output_csv outputs/features_subset.csv
+    --min_field_area_px 10 \
+    --output_csv outputs/features_minpx10.csv
 ```
 
-**Quick test (1 chip per country):**
-```bash
+## Quick testing
+
+```
 python -m src.geometry.extract_features \
     --input_dir data/ftwsubset \
     --max_chips_per_country 1 \
     --output_csv outputs/features_test.csv
 ```
 
-**Small-field filtering (remove fields < 10 px):**
+---
+
+# Python Usage
+
+```
+from src.geometry.extract_features import process_dataset
+from pathlib import Path
+
+df = process_dataset(
+    input_dir=Path("data/ftwsubset_final"),
+    countries=["france", "kenya"],
+    max_chips_per_country=100,
+    min_field_area_px=10
+)
+
+df.to_csv("outputs/features_sample.csv", index=False)
+```
+
+---
+
+# Output CSV
+
+The output CSV contains one row per successfully processed chip.
+
+Columns include:
+- metadata (chip_id, country)
+- diagnostic filtering statistics
+- field-count metrics
+- area statistics
+- coverage and fragmentation measures
+- shape descriptors
+- perimeter statistics
+
+
+---
+
 ```bash
 python -m src.geometry.extract_features \
-    --input_dir data/ftwsubset \
-    --min_field_area_px 10 \
-    --output_csv outputs/features_filtered_minpx10.csv
+    --input_dir data/ftwsubset_final \
+    --output_csv outputs/features.csv
 ```
 
-**Compare multiple thresholds:**
+## Small-field filtering
+
 ```bash
-for threshold in 0 10 25 50; do
-  python -m src.geometry.extract_features \
-      --input_dir data/ftwsubset \
-      --min_field_area_px $threshold \
-      --output_csv outputs/features_minpx${threshold}.csv
-done
+python -m src.geometry.extract_features \
+    --input_dir data/ftwsubset_final \
+    --min_field_area_px 10 \
+    --output_csv outputs/features_minpx10.csv
 ```
 
-## Output CSV Structure
+## Quick testing (small sample)
 
-The output CSV has one row per successfully processed chip and is ordered as:
-
-1. **Metadata**: `chip_id`, `country`
-2. **Diagnostic counts**: `num_raw_fields`, `num_invalid_fields`, `num_dropped_small_fields`, `dropped_small_field_fraction`, `min_field_area_px`
-3. **Aggregated counts**: `num_fields`
-4. **Area statistics**: `mean_area_sqm`, `median_area_sqm`, `mean_area_px`, `area_cv`
-5. **Coverage metrics**: `coverage`, `fields_per_covered_area`
-6. **Shape statistics**: `mean_aspect_ratio`, `largest_field_fraction`, `mean_compactness`, `mean_rectangularity`, `std_rectangularity`
-7. **Perimeter**: `mean_perimeter_m`
-
-**Notes on reproducibility**:
-- The `min_field_area_px` column records the threshold used, enabling traceability
-- Diagnostic columns show how many fields were filtered at each stage
-- To regenerate identical outputs, use the same threshold and input data
-- Row ordering is determined by country folder order and alphabetical chip ordering within each country
-
-## Caching and Intermediate Outputs
-
-The module does not cache intermediate results. Each run:
-- Discovers and processes all matching chips
-- Recomputes all field and chip geometries
-- Writes the complete output CSV
-
-This design ensures outputs are always consistent with input data and parameters. For exploratory analysis, the `notebooks/geometry.ipynb` notebook reproduces the full pipeline and can be used to interactively inspect intermediate results.
+```bash
+python -m src.geometry.extract_features \
+    --input_dir data/ftwsubset_final \
+    --max_chips_per_country 1 \
+    --output_csv outputs/features_test.csv
+```

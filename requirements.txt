@@ -1,8 +1,23 @@
+# Numerical & Data Processing
 numpy
 pandas
-rasterio
-scikit-image
-scikit-learn
+
+# Visualization
 matplotlib
+
+# Machine Learning & Data Processing
+scikit-learn
+scikit-image
+
+# Deep Learning
 torch
 torchvision
+
+# Geospatial I/O
+rasterio
+
+# Image I/O
+tifffile
+
+# Jupyter/Interactive
+ipython

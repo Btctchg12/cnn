@@ -1,62 +1,10 @@
 # GeoFarmer Project
 
-GeoFarmer analyzes agricultural field structure from Fields of the World (FTW)
-instance-mask rasters. The project extracts field geometry, aggregates it to
-chip-level features, clusters chips into farmland structure groups, and tests
-baseline and CNN models that predict those cluster labels from Sentinel-2 imagery.
+**GeoFarmer** analyzes agricultural field structure from the Fields of the World (FTW) dataset. The project extracts geometry metrics from field instance masks, clusters farmland patterns, and builds models to predict structure types from Sentinel-2 satellite imagery.
 
-## Suggested Reading Order
+## Quick Start
 
-Running the full pipeline requires the local FTW subset and can take several
-hours. To understand the project without rerunning everything, start with the
-saved notebooks and precomputed outputs:
-
-1. `notebooks/geometry.ipynb` - geometry feature exploration and extraction logic.
-2. `notebooks/clustering.ipynb` - PCA, K-Means clustering, and cluster interpretation.
-3. `src/geometry/README.md` - detailed geometry feature definitions and extraction notes.
-4. `src/models/baseline.ipynb` - baseline modeling experiments for comparison.
-5. `src/models/cnn/README.md` - CNN modeling approach and reported metrics.
-
-The main result files are:
-
-- `outputs/labeled_geometry_features.csv` - final chip-level geometry features with cluster labels.
-- `outputs/geometry_metric_features_final_minpx50_04-29.csv` - final extracted geometry features.
-- `src/models/cnn/models/comparison_results/ml_cnn_model_comparison.csv` - model comparison table.
-- `src/models/cnn/models/comparison_results/ml_cnn_model_comparison.png` - model comparison figure.
-
-## Repository Structure
-
-```text
-geofarmer-project/
-├── README.md
-├── requirements.txt
-├── data/
-│   ├── README.md
-│   ├── split/                    # train/test/validation split CSVs
-│   └── ftwsubset_final/          # local large FTW data
-├── notebooks/
-│   ├── geometry.ipynb
-│   ├── clustering.ipynb
-│   └── model_debug.ipynb         # development/debug notebook; optional
-├── outputs/
-│   ├── labeled_geometry_features.csv
-│   └── geometry_metric_features_final_minpx50_04-29.csv
-└── src/
-    ├── geometry/                 # reusable geometry feature extraction package
-    └── models/
-        ├── baseline.ipynb        # baseline model experiments
-        └── cnn/                  # CNN experiments, splits, metrics, and results
-```
-
-## Tracked vs. Local Files
-
-The repository is organized around lightweight project files, notebooks, source
-code, split metadata, and result CSVs. Large FTW data and generated environment
-folders are treated as local files. 
-
-## Setup
-
-Use Python 3.8 or newer.
+**Requirements:** Python 3.8+
 
 ```bash
 python -m venv .venv
@@ -64,42 +12,51 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-The geometry pipeline depends on `numpy`, `pandas`, `rasterio`, and
-`scikit-image`. The CNN experiments additionally require PyTorch and the
-libraries listed in `src/models/cnn/README.md`.
+**Dataset:** Place the FTW subset in `data/ftwsubset_final/` (contains country folders with instance masks and S2 imagery).
 
-## Project Components
+## Repository Overview
 
-### Geometry Features
+```
+geofarmer-project/
+├── notebooks/                  # Analysis & exploration
+│   ├── geometry.ipynb          # Feature extraction walkthrough
+│   ├── clustering.ipynb        # Farmland pattern discovery
+│   └── baseline.ipynb          # Baseline model performance
+├── src/
+│   ├── geometry/               # Field geometry extraction module
+│   ├── models/cnn/             # CNN model experiments
+│   └── data/                   # Data preprocessing utilities
+├── data/                       # Dataset location & splits
+├── outputs/                    # Precomputed features & results
+└── requirements.txt
+```
 
-`src/geometry/` computes field-level area, perimeter, compactness,
-rectangularity, and aspect ratio from instance masks. It then summarizes those
-measurements into chip-level statistics such as coverage, field count, mean
-area, field-size variability, largest-field fraction, and mean compactness.
+## How to Use This Project
 
-See `src/geometry/README.md` for the full feature definitions and command-line
-arguments.
+### New to the project?
+**Start here in this order:**
 
-### Clustering
+1. [notebooks/geometry.ipynb](notebooks/geometry.ipynb) — See how geometry metrics are extracted
+2. [notebooks/clustering.ipynb](notebooks/clustering.ipynb) — Understand the farmland patterns
+3. [notebooks/baseline.ipynb](notebooks/baseline.ipynb) — Check baseline model results
 
-The clustering workflow in `notebooks/clustering.ipynb` uses the extracted
-geometry table to scale features, run PCA, fit K-Means clusters, and interpret
-the resulting farmland structure groups.
+### Want to understand the components?
 
-### Baseline Modeling
+- **Geometry feature extraction** → See [src/geometry/README.md](src/geometry/README.md)
+- **CNN models & results** → See [src/models/cnn/README.md](src/models/cnn/README.md)
+- **Data utilities** → See [src/data/](src/data/) (data sampling scripts)
 
-The baseline work in `src/models/baseline.ipynb` provides a simpler model
-comparison point before the CNN experiments. It uses the project outputs and
-split files to test non-CNN modeling approaches against the geometry-derived
-cluster labels.
+### Key Outputs
 
-### CNN Modeling
+- `outputs/labeled_geometry_features.csv` — Final features with cluster labels
+- `outputs/geometry_metric_features_final_minpx50_04-29.csv` — All extracted geometry metrics
+- `src/models/cnn/models/comparison_results/` — Model performance comparisons
 
-The CNN experiments in `src/models/cnn/` use paired Sentinel-2 windows to
-predict the geometry-derived cluster labels. The reported held-out performance
-is:
+## Project Structure
 
-- Accuracy: `0.6456`
-- Macro F1: `0.6016`
+The repository is organized around lightweight files (notebooks, code, splits, results). Large data files and environment artifacts are treated as local-only.
 
-See `src/models/cnn/README.md` for experiment details and model notes.
+For technical details on each component, refer to the README files in each subdirectory:
+- [src/geometry/README.md](src/geometry/README.md) — Geometry pipeline & feature definitions
+- [src/models/cnn/README.md](src/models/cnn/README.md) — CNN experiments & performance
+- [src/data/](src/data/) — Data utilities (sampling, preprocessing)
