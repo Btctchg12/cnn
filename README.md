@@ -52,14 +52,7 @@ geofarmer-project/
 
 The repository is organized around lightweight project files, notebooks, source
 code, split metadata, and result CSVs. Large FTW data and generated environment
-folders are treated as local files:
-
-- `data/ftwsubset_final/`
-- `.venv/`
-- `__pycache__/`
-- `.DS_Store`
-- `notebooks/final_display.ipynb`
-- model checkpoint files such as `*.pt`, `*.pth`, `*.pkl`, and `*.joblib`
+folders are treated as local files. 
 
 ## Setup
 
@@ -74,35 +67,6 @@ pip install -r requirements.txt
 The geometry pipeline depends on `numpy`, `pandas`, `rasterio`, and
 `scikit-image`. The CNN experiments additionally require PyTorch and the
 libraries listed in `src/models/cnn/README.md`.
-
-## Running Geometry Feature Extraction
-
-The reusable geometry extractor is in `src/geometry/`. It expects FTW-style
-country folders with instance masks at:
-
-```text
-data/ftwsubset_final/<country>/label_masks/instance/*.tif
-```
-
-Example command:
-
-```bash
-python -m src.geometry.extract_features \
-  --input_dir data/ftwsubset_final \
-  --output_csv outputs/geometry_features_new.csv \
-  --min_field_area_px 50
-```
-
-For a quick smoke test on a small subset, add country and chip limits:
-
-```bash
-python -m src.geometry.extract_features \
-  --input_dir data/ftwsubset_final \
-  --output_csv outputs/geometry_features_smoke_test.csv \
-  --countries rwanda kenya \
-  --max_chips_per_country 5 \
-  --min_field_area_px 50
-```
 
 ## Project Components
 

@@ -6,8 +6,6 @@ The geometry module is a preprocessing pipeline that extracts quantitative field
 
 **Key workflow**: Instance mask (GeoTIFF) → Field geometry computation → Reprojection to UTM → Optional filtering by field size → Chip-level aggregation → CSV output (one row per chip)
 
-The module is designed to handle datasets organized in the FTW (fields, tracks, roads) structure with per-country folders and assumes rasters contain categorical field IDs rather than continuous imagery data.
-
 ## Architecture
 
 ### Module Structure
@@ -288,64 +286,3 @@ The module does not cache intermediate results. Each run:
 - Writes the complete output CSV
 
 This design ensures outputs are always consistent with input data and parameters. For exploratory analysis, the `notebooks/geometry.ipynb` notebook reproduces the full pipeline and can be used to interactively inspect intermediate results.
-
-## Architectural Decisions and Reasoning
-
-### 1. UTM Reprojection for Metric Measurements
-Geographic (lat/lon) coordinates distort distance measurements, especially away from the equator. By reprojecting to local UTM *before* computing area and perimeter, all measurements use consistent metric units and are directly comparable across regions with different latitudes.
-
-### 2. Contour-Based Perimeter (Not Axis-Aligned Box Edges)
-The perimeter is computed by tracing the field boundary using `skimage.find_contours`, converting to real-world distances, and closing the contour. This is more geometrically accurate than using bounding-box edges, which would severely underestimate perimeter for irregularly shaped fields.
-
-### 3. Regionprops for Aspect Ratio
-The aspect ratio uses `major_axis_length / minor_axis_length` from `skimage.regionprops`, which computes the principal axes of the field shape via image moments. This is invariant to field orientation and more robust than axis-aligned measurements.
-
-### 4. Nearest-Neighbor Resampling for Masks
-When reprojecting, the module uses nearest-neighbor interpolation instead of bilinear or other methods. This preserves discrete field IDs—bilinear resampling would create non-integer or intermediate values that corrupt the instance mask.
-
-### 5. Post-Compute Filtering
-The small-field threshold is applied *after* computing per-field geometry, not during discovery. This decouples expensive geometry computation from the filtering decision and enables threshold sweeps without re-running the full pipeline.
-
-### 6. Per-Chip CSV Rows
-One row per chip (not one per field) simplifies downstream clustering and modeling. Field-level details are summarized into chip-level statistics, enabling a clear chip→label workflow.
-
-## Known Limitations and Considerations
-
-1. **Import paths**: `chip_features.py` imports `compute_field_features` using a bare import statement (not a relative import). This assumes the geometry module folder is in `sys.path` when the module is executed. The entry point script handles this, but direct execution of chip_features.py may fail.
-
-2. **Contour boundary**: The perimeter calculation assumes a closed contour. In edge cases (e.g., fields touching the raster boundary), the closing segment might be unexpectedly long. This is rare but worth noting.
-
-3. **Small regions**: Fields with very small area (< 3–4 pixels) may have unstable aspect ratios and compactness values due to discretization effects.
-
-4. **CRS assumptions**: The module assumes the input CRS is either:
-   - A recognized geographic CRS (lat/lon), or
-   - A recognized projected CRS with valid affine transform
-   
-   Unrecognized or improperly defined CRS may cause errors.
-
-5. **Memory**: Large datasets (many chips, high resolution) may consume significant memory for the full DataFrame before writing to CSV. Processing is sequential per chip, but the output DataFrame accumulates in memory.
-
-## Testing and Validation
-
-For development and validation:
-
-```bash
-# Smoke test: verify pipeline runs with 1 chip per country
-python -m src.geometry.extract_features \
-    --input_dir data/ftwsubset \
-    --max_chips_per_country 1 \
-    --output_csv /tmp/test.csv
-
-# Check output structure
-python -c "import pandas as pd; df = pd.read_csv('/tmp/test.csv'); print(df.shape, df.columns.tolist())"
-
-# Inspect a single row to verify column values make sense
-python -c "import pandas as pd; df = pd.read_csv('/tmp/test.csv'); print(df.iloc[0])"
-```
-
-The output CSV can be validated by:
-- Checking that `num_fields ≤ num_raw_fields`
-- Verifying `dropped_small_field_fraction ∈ [0, 1]`
-- Confirming `coverage ∈ [0, 1]`
-- Ensuring `mean_compactness ≤ 1.0`
-- Verifying `aspect_ratio ≥ 1.0`
