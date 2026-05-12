@@ -79,4 +79,11 @@ The main models tested include:
 
   The root folder containing satellite images. The dataset classes use the `country` and `chip_id`
   values from the split CSV files to locate the corresponding `window_a` and `window_b` `.tif` images.
+  Here is the location
+  geofarmer-project-clustering/
+├── src/
+├── models/
+├── notebooks/
+├── ftwsubset_final/
+
 
