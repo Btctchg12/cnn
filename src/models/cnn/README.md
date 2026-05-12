@@ -87,5 +87,4 @@ The main models tested include:
   ├── src/
   ├── models/
   ├── notebooks/
-  ├── labeled_geometry_features.csv
   └── ftwsubset_final/
