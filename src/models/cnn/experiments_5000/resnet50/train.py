@@ -1,3 +1,9 @@
+# This file trains a ResNet50 CNN model on the full 5000-sample dataset.
+# It loads the training and validation CSV files, initializes a ResNet50 classifier, 
+# optionally applies weighted CrossEntropyLoss for class imbalance,
+# trains the model for multiple epochs, evaluates it on the validation set after each epoch,
+# and saves the best model checkpoint based on validation macro-F1.
+
 from pathlib import Path
 import sys
 import json
@@ -22,7 +28,6 @@ from sklearn.metrics import (
 CURRENT_FILE = Path(__file__).resolve()
 PROJECT_ROOT = CURRENT_FILE.parents[5]
 EXPERIMENT_DIR = CURRENT_FILE.parents[1]
-
 sys.path.append(str(EXPERIMENT_DIR))
 
 from cnn_dataset_5000 import FTWCNNDataset5000
@@ -30,6 +35,7 @@ from model import ResNet50Classifier
 
 
 def find_existing_file(candidates, file_label):
+    # Try multiple possible file paths and return the first one that exists
     for path in candidates:
         if path.exists():
             return path
@@ -40,11 +46,6 @@ def find_existing_file(candidates, file_label):
     )
 
 
-# This version supports both possible locations:
-# 1. src/models/cnn/experiments_5000/split/
-# 2. data/split/
-#
-# It also supports both validation_5000.csv and val_5000.csv.
 TRAIN_CSV = find_existing_file(
     [
         EXPERIMENT_DIR / "split" / "train_5000.csv",
@@ -63,11 +64,12 @@ VAL_CSV = find_existing_file(
     "Validation CSV",
 )
 
-DATA_ROOT = PROJECT_ROOT / "parent"
+DATA_ROOT = PROJECT_ROOT / "ftwsubset_final"
 
 OUTPUT_DIR = PROJECT_ROOT / "models" / "experiments_5000" / "resnet50"
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
+# Main training settings
 NUM_CLASSES = 3
 BATCH_SIZE = 32
 EPOCHS = 30
@@ -83,6 +85,7 @@ NUM_WORKERS = 0
 
 
 def set_seed(seed):
+    # Set random seeds to make training more reproducible
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
@@ -90,6 +93,7 @@ def set_seed(seed):
 
 
 def get_device():
+    # Use the best available device for training
     if torch.cuda.is_available():
         return torch.device("cuda")
     elif torch.backends.mps.is_available():
@@ -99,6 +103,7 @@ def get_device():
 
 
 def compute_class_weights(dataset, num_classes):
+    # Compute class weights so minority classes receive larger loss penalties
     labels = np.array(dataset.get_labels())
     counts = np.bincount(labels, minlength=num_classes)
 
@@ -137,6 +142,7 @@ def train_one_epoch(model, dataloader, criterion, optimizer, device, epoch):
         outputs = model(images)
         loss = criterion(outputs, labels)
 
+        # Backpropagation updates the model weights using the training loss
         loss.backward()
         optimizer.step()
 
@@ -164,6 +170,7 @@ def train_one_epoch(model, dataloader, criterion, optimizer, device, epoch):
 
 
 def evaluate(model, dataloader, criterion, device, epoch, split_name="Validation"):
+    # Evaluation mode disables training-specific behavior such as dropout updates
     model.eval()
 
     total_samples = len(dataloader.dataset)
@@ -175,6 +182,7 @@ def evaluate(model, dataloader, criterion, device, epoch, split_name="Validation
     all_chip_ids = []
     all_countries = []
 
+    # No gradients are needed during validation
     with torch.no_grad():
         for batch_idx, batch in enumerate(dataloader):
             images, labels, chip_ids, countries = batch
@@ -206,6 +214,7 @@ def evaluate(model, dataloader, criterion, device, epoch, split_name="Validation
 
     epoch_loss = running_loss / total_samples
 
+    # Calculate validation metrics, including class-balanced metrics
     accuracy = accuracy_score(all_labels, all_preds)
 
     macro_f1 = f1_score(
@@ -265,6 +274,7 @@ def main():
     print("Device:", device)
     print("Pretrained:", PRETRAINED)
 
+    # Build training and validation datasets from the split CSV files
     train_dataset = FTWCNNDataset5000(
         csv_path=TRAIN_CSV,
         data_root=DATA_ROOT,
@@ -301,6 +311,7 @@ def main():
         num_workers=NUM_WORKERS,
     )
 
+    # Check input image shape to determine the number of channels for ResNet50
     sample_image, sample_label, sample_chip_id, sample_country = train_dataset[0]
     in_channels = sample_image.shape[0]
 
@@ -318,6 +329,7 @@ def main():
         pretrained=PRETRAINED,
     ).to(device)
 
+    # Use weighted loss if the training labels are imbalanced
     if USE_WEIGHTED_LOSS:
         class_weights, class_counts = compute_class_weights(train_dataset, NUM_CLASSES)
         class_weights = class_weights.to(device)
@@ -337,6 +349,7 @@ def main():
         weight_decay=WEIGHT_DECAY,
     )
 
+    # Save experiment settings so the training run can be reproduced later
     config = {
         "model": "ResNet50Classifier",
         "dataset": "5000 full dataset",
@@ -364,6 +377,7 @@ def main():
     best_val_macro_f1 = -1.0
     best_epoch = None
 
+    # Main training loop: train once, validate once, then save results for each epoch
     for epoch in range(1, EPOCHS + 1):
         print("\n" + "=" * 70)
         print(f"Epoch {epoch}/{EPOCHS}")
@@ -424,6 +438,7 @@ def main():
         print(np.array(val_results["confusion_matrix"]))
         print(f"Epoch time: {epoch_time:.2f} seconds")
 
+        # Save the best model according to validation macro-F1
         if val_results["macro_f1"] > best_val_macro_f1:
             best_val_macro_f1 = val_results["macro_f1"]
             best_epoch = epoch
@@ -457,6 +472,7 @@ def main():
                 f"Best validation macro-F1: {best_val_macro_f1:.4f}"
             )
 
+        # Also save the most recent model checkpoint after every epoch
         last_checkpoint = {
             "epoch": epoch,
             "model_state_dict": model.state_dict(),

@@ -1,6 +1,7 @@
 from pathlib import Path
 import sys
 import json
+# the overall strucure is similar to resnet 18, so no comment 
 
 import numpy as np
 import pandas as pd
@@ -31,7 +32,7 @@ from model import EfficientNetB0Classifier
 
 SPLIT_TO_EVALUATE = "test"
 
-DATA_ROOT = PROJECT_ROOT / "parent"
+DATA_ROOT = PROJECT_ROOT / "ftwsubset_final"
 
 VAL_CSV = PROJECT_ROOT / "data" / "split" / "validation_5000.csv"
 TEST_CSV = PROJECT_ROOT / "data" / "split" / "test_5000.csv"

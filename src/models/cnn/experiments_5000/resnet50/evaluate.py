@@ -1,3 +1,6 @@
+# This file evaluates the trained ResNet50 model on the selected 5000-sample dataset split.
+# It loads the saved best_model checkpoint
+
 from pathlib import Path
 import sys
 import json
@@ -31,6 +34,7 @@ from model import ResNet50Classifier
 
 
 def find_existing_file(candidates, file_label):
+    # Try multiple possible file locations and return the first existing one
     for path in candidates:
         if path.exists():
             return path
@@ -41,11 +45,10 @@ def find_existing_file(candidates, file_label):
     )
 
 
-# Evaluate which split:
-# Options: "train", "validation", "val", "test"
+# Choose which file to evaluate
 SPLIT_TO_EVALUATE = "test"
 
-DATA_ROOT = PROJECT_ROOT / "parent"
+DATA_ROOT = PROJECT_ROOT / "ftwsubset_final"
 
 MODEL_DIR = PROJECT_ROOT / "models" / "experiments_5000" / "resnet50"
 CHECKPOINT_PATH = MODEL_DIR / "best_model.pth"
@@ -61,6 +64,7 @@ RANDOM_SEED = 42
 PRETRAINED = False
 
 
+# Select the correct CSV file based on the split being evaluated
 if SPLIT_TO_EVALUATE == "train":
     CSV_PATH = find_existing_file(
         [
@@ -97,6 +101,7 @@ else:
 
 
 def set_seed(seed):
+    # Fix random seeds to make evaluation behavior more reproducible
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
@@ -104,6 +109,7 @@ def set_seed(seed):
 
 
 def get_device():
+    # Use GPU if available, fasten the speed 
     if torch.cuda.is_available():
         return torch.device("cuda")
     elif torch.backends.mps.is_available():
@@ -113,6 +119,7 @@ def get_device():
 
 
 def evaluate(model, dataloader, criterion, device):
+    # Set model to evaluation mode 
     model.eval()
 
     total_samples = len(dataloader.dataset)
@@ -125,6 +132,7 @@ def evaluate(model, dataloader, criterion, device):
     all_chip_ids = []
     all_countries = []
 
+    # Disable gradient calculation because evaluation does not update model weights
     with torch.no_grad():
         for batch_idx, batch in enumerate(dataloader):
             images, labels, chip_ids, countries = batch
@@ -156,6 +164,7 @@ def evaluate(model, dataloader, criterion, device):
 
     epoch_loss = running_loss / total_samples
 
+    # Calculate overall and class-balanced evaluation metrics
     accuracy = accuracy_score(all_labels, all_preds)
 
     macro_f1 = f1_score(
@@ -199,6 +208,7 @@ def evaluate(model, dataloader, criterion, device):
         output_dict=True,
     )
 
+    # Store both summary metrics and row-level prediction outputs
     results = {
         "loss": epoch_loss,
         "accuracy": accuracy,
@@ -238,6 +248,7 @@ def main():
     if not CHECKPOINT_PATH.exists():
         raise FileNotFoundError(f"Checkpoint not found: {CHECKPOINT_PATH}")
 
+    # Build the dataset and DataLoader for the selected split
     dataset = FTWCNNDataset5000(
         csv_path=CSV_PATH,
         data_root=DATA_ROOT,
@@ -256,6 +267,7 @@ def main():
         num_workers=NUM_WORKERS,
     )
 
+    # Check input shape so the ResNet50 model can be built with the correct channel number
     sample_image, sample_label, sample_chip_id, sample_country = dataset[0]
     in_channels = sample_image.shape[0]
 
@@ -273,6 +285,7 @@ def main():
         pretrained=PRETRAINED,
     ).to(device)
 
+    # Load the trained model weights from the saved checkpoint
     checkpoint = torch.load(
         CHECKPOINT_PATH,
         map_location=device,
@@ -306,6 +319,7 @@ def main():
     print("Confusion matrix:")
     print(np.array(results["confusion_matrix"]))
 
+    # Save chip-level predictions so errors can be analyzed later by country or cluster
     prediction_df = pd.DataFrame(
         {
             "chip_id": results["chip_ids"],
@@ -321,6 +335,7 @@ def main():
 
     prediction_df.to_csv(prediction_path, index=False)
 
+    # Save summary metrics separately in JSON format
     metrics_to_save = {
         "split": SPLIT_TO_EVALUATE,
         "csv_path": str(CSV_PATH),
@@ -339,6 +354,7 @@ def main():
     with open(metrics_path, "w") as f:
         json.dump(metrics_to_save, f, indent=4)
 
+    # Save the full precision/recall/F1 classification report as a CSV
     report_df = pd.DataFrame(results["classification_report"]).transpose()
     report_df.to_csv(report_csv_path)
 

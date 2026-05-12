@@ -1,3 +1,6 @@
+# basic structure very similar to resnet 18 and other models so no comment
+
+
 from pathlib import Path
 import sys
 import json
@@ -33,7 +36,7 @@ from model import CNNBNDropout
 
 TRAIN_CSV = PROJECT_ROOT / "data" / "split" / "train_2300.csv"
 VAL_CSV = PROJECT_ROOT / "data" / "split" / "validation_2300.csv"
-DATA_ROOT = PROJECT_ROOT / "parent"
+DATA_ROOT = PROJECT_ROOT / "ftwsubset_final"
 
 OUTPUT_DIR = PROJECT_ROOT / "models" / "experiments_2300" / "cnn_bn_dropout"
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)

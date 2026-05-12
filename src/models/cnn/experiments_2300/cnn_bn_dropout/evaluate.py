@@ -1,3 +1,6 @@
+# basic structure very similar to resnet 18 and other models so no comment
+
+
 from pathlib import Path
 import sys
 import json
@@ -26,8 +29,9 @@ sys.path.append(str(EXPERIMENT_DIR))
 from cnn_dataset_2300 import FTWCNNDataset2300
 from model import CNNBNDropout
 
-SPLIT_TO_EVALUATE = "test"
-DATA_ROOT = PROJECT_ROOT / "parent"
+# SPLIT_TO_EVALUATE = "test"
+SPLIT_TO_EVALUATE = "validation"
+DATA_ROOT = PROJECT_ROOT / "ftwsubset_final"
 
 VAL_CSV = PROJECT_ROOT / "data" / "split" / "validation_2300.csv"
 TEST_CSV = PROJECT_ROOT / "data" / "split" / "test_2300.csv"

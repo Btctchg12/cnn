@@ -1,0 +1,34 @@
+{
+    "split": "test",
+    "csv_path": "/Users/yitong/Downloads/geofarmer-project-clustering/data/split/test_5000.csv",
+    "checkpoint_path": "/Users/yitong/Downloads/geofarmer-project-clustering/models/experiments_5000/resnet50/best_model.pth",
+    "loss": 0.9024187667029244,
+    "accuracy": 0.7817460317460317,
+    "macro_f1": 0.7442304821615165,
+    "weighted_f1": 0.7815101223352455,
+    "balanced_accuracy": 0.7387883728350714,
+    "per_class_recall": [
+        0.8371335504885994,
+        0.7570093457943925,
+        0.6222222222222222
+    ],
+    "confusion_matrix": [
+        [
+            257,
+            40,
+            10
+        ],
+        [
+            22,
+            81,
+            4
+        ],
+        [
+            30,
+            4,
+            56
+        ]
+    ],
+    "checkpoint_epoch": 13,
+    "best_val_macro_f1": 0.7961505714379277
+}

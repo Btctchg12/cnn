@@ -1,3 +1,9 @@
+# This file evaluates the trained ResNet18 model on the selected 5000-sample dataset split.
+# It loads the saved best model checkpoint, builds the evaluation dataset and DataLoader,
+# runs prediction on validation or test data, calculates evaluation metrics such as accuracy,
+# macro-F1, weighted-F1, balanced accuracy, recall, confusion matrix, and classification report,
+# and saves both the summary metrics and chip-level prediction results for later analysis.
+
 from pathlib import Path
 import sys
 import json
@@ -28,9 +34,10 @@ from cnn_dataset_5000 import FTWCNNDataset5000
 from model import ResNet18Classifier
 
 
+# Choose which file to evaluate
 SPLIT_TO_EVALUATE = "test"
 
-DATA_ROOT = PROJECT_ROOT / "parent"
+DATA_ROOT = PROJECT_ROOT / "ftwsubset_final"
 
 VAL_CSV = PROJECT_ROOT / "data" / "split" / "validation_5000.csv"
 TEST_CSV = PROJECT_ROOT / "data" / "split" / "test_5000.csv"
@@ -49,7 +56,9 @@ PRETRAINED = True
 
 CLASS_NAMES = ["cluster_0", "cluster_1", "cluster_2"]
 
+
 def get_device():
+    # Use the best available device for evaluation
     if torch.cuda.is_available():
         return torch.device("cuda")
     elif torch.backends.mps.is_available():
@@ -59,6 +68,7 @@ def get_device():
 
 
 def get_eval_csv(split_name):
+    # Select the correct CSV file for validation or test evaluation
     if split_name == "validation":
         return VAL_CSV
     elif split_name == "test":
@@ -68,6 +78,7 @@ def get_eval_csv(split_name):
 
 
 def evaluate_model(model, dataloader, device):
+    # Evaluation mode prevents training-specific behavior and keeps weights fixed
     model.eval()
 
     all_labels = []
@@ -79,6 +90,7 @@ def evaluate_model(model, dataloader, device):
     total_samples = len(dataloader.dataset)
     processed_samples = 0
 
+    # No gradient calculation is needed during evaluation
     with torch.no_grad():
         for batch_idx, batch in enumerate(dataloader):
             images, labels, chip_ids, countries = batch
@@ -87,6 +99,8 @@ def evaluate_model(model, dataloader, device):
             labels = labels.to(device)
 
             outputs = model(images)
+
+            # Convert model outputs into class probabilities and predicted labels
             probs = torch.softmax(outputs, dim=1)
             preds = torch.argmax(outputs, dim=1)
 
@@ -106,6 +120,7 @@ def evaluate_model(model, dataloader, device):
                 f"| remaining: {remaining_samples}"
             )
 
+    # Calculate overall and class-balanced evaluation metrics
     accuracy = accuracy_score(all_labels, all_preds)
 
     macro_f1 = f1_score(
@@ -149,6 +164,7 @@ def evaluate_model(model, dataloader, device):
         output_dict=True,
     )
 
+    # Store both summary metrics and chip-level prediction information
     results = {
         "accuracy": accuracy,
         "macro_f1": macro_f1,
@@ -189,6 +205,7 @@ def main():
             "Please run train.py first."
         )
 
+    # Build the evaluation dataset from the selected split
     eval_dataset = FTWCNNDataset5000(
         csv_path=eval_csv,
         data_root=DATA_ROOT,
@@ -207,6 +224,7 @@ def main():
         num_workers=NUM_WORKERS,
     )
 
+    # Check input shape so the model uses the correct number of input channels
     sample_image, sample_label, sample_chip_id, sample_country = eval_dataset[0]
     in_channels = sample_image.shape[0]
 
@@ -224,6 +242,7 @@ def main():
         pretrained=PRETRAINED,
     ).to(device)
 
+    # Load the saved best model checkpoint from training
     checkpoint = torch.load(
         CHECKPOINT_PATH,
         map_location=device,
@@ -270,6 +289,7 @@ def main():
 
     probs = np.array(results["probabilities"])
 
+    # Save chip-level predictions, including predicted probabilities for each cluster
     prediction_df = pd.DataFrame({
         "chip_id": results["chip_ids"],
         "country": results["countries"],
@@ -286,9 +306,11 @@ def main():
 
     prediction_df.to_csv(prediction_path, index=False)
 
+    # Save the full classification report as CSV
     report_df = pd.DataFrame(report).transpose()
     report_df.to_csv(report_csv_path)
 
+    # Save summary evaluation metrics as JSON
     metrics_to_save = {
         "model": "ResNet18Classifier",
         "dataset": "5000 full dataset",

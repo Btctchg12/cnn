@@ -1,8 +1,15 @@
+
 from pathlib import Path
 import sys
 import json
 import time
 import random
+
+# This file trains the EfficientNet-B0 model using the same training pipeline
+# as ResNet18 and ResNet50. It loads the 5000-sample train and
+# validation datasets, applies the same weighted CrossEntropyLoss strategy,
+# trains the model across epochs, evaluates validation performance after each epoch,
+# and saves the best checkpoint based on validation macro-F1. 
 
 import numpy as np
 import pandas as pd
@@ -19,6 +26,7 @@ from sklearn.metrics import (
     confusion_matrix,
 )
 
+
 CURRENT_FILE = Path(__file__).resolve()
 
 PROJECT_ROOT = CURRENT_FILE.parents[5]
@@ -31,7 +39,7 @@ from model import EfficientNetB0Classifier
 
 TRAIN_CSV = PROJECT_ROOT / "data" / "split" / "train_5000.csv"
 VAL_CSV = PROJECT_ROOT / "data" / "split" / "validation_5000.csv"
-DATA_ROOT = PROJECT_ROOT / "parent"
+DATA_ROOT = PROJECT_ROOT / "ftwsubset_final"
 
 OUTPUT_DIR = PROJECT_ROOT / "models" / "experiments_5000" / "efficientnet_b0"
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)

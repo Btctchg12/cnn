@@ -8,7 +8,8 @@ class CNNBNDropout(nn.Module):
         self.features = nn.Sequential(
             # Block 1
             nn.Conv2d(in_channels, 32, kernel_size=3, padding=1),
-            nn.BatchNorm2d(32),
+            nn.BatchNorm2d(32), 
+            # new thing, simple CNN doesn't have this 
             nn.ReLU(),
             nn.MaxPool2d(2),
 
@@ -24,7 +25,7 @@ class CNNBNDropout(nn.Module):
             nn.ReLU(),
             nn.MaxPool2d(2),
 
-            # Block 4
+            # Block 4, simple CNN doesn't have this
             nn.Conv2d(128, 256, kernel_size=3, padding=1),
             nn.BatchNorm2d(256),
             nn.ReLU(),

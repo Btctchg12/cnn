@@ -19,6 +19,9 @@ from torch.utils.data import DataLoader
 from cnn_dataset_2300 import FTWCNNDataset2300
 from model import ResNet18Classifier
 
+# we made 2 versions, validation and testing. SO we can  determine which model to use
+# the structure is same as the one in experiment 5000, so no comment added 
+
 from sklearn.metrics import (
     accuracy_score,
     f1_score,
@@ -28,9 +31,9 @@ from sklearn.metrics import (
     classification_report,
 )
 
-SPLIT_TO_EVALUATE = "test"
-
-DATA_ROOT = PROJECT_ROOT / "parent"
+# SPLIT_TO_EVALUATE = "test"
+SPLIT_TO_EVALUATE = "validation"
+DATA_ROOT = PROJECT_ROOT / "ftwsubset_final"
 
 VAL_CSV = PROJECT_ROOT / "data" / "split" / "validation_2300.csv"
 TEST_CSV = PROJECT_ROOT / "data" / "split" / "test_2300.csv"

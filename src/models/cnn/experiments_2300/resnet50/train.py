@@ -3,7 +3,7 @@ import sys
 import json
 import time
 import random
-
+# same structure as the one experiment 5000, so no comment
 import numpy as np
 import pandas as pd
 
@@ -31,7 +31,7 @@ from model import ResNet50Classifier
 
 TRAIN_CSV = PROJECT_ROOT / "data" / "split" / "train_2300.csv"
 VAL_CSV = PROJECT_ROOT / "data" / "split" / "validation_2300.csv"
-DATA_ROOT = PROJECT_ROOT / "parent"
+DATA_ROOT = PROJECT_ROOT / "ftwsubset_final"
 
 OUTPUT_DIR = PROJECT_ROOT / "models" / "experiments_2300" / "resnet50"
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
