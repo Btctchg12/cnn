@@ -21,7 +21,8 @@ geofarmer-project/
 ├── notebooks/                  # Analysis & exploration
 │   ├── geometry.ipynb          # Feature extraction walkthrough
 │   ├── clustering.ipynb        # Farmland pattern discovery
-│   └── baseline.ipynb          # Baseline model performance
+│   ├── baseline.ipynb          # Baseline model performance
+│   └── cnn.ipynb               # CNN model performance
 ├── src/
 │   ├── geometry/               # Field geometry extraction module
 │   ├── models/cnn/             # CNN model experiments
@@ -39,6 +40,7 @@ geofarmer-project/
 1. [notebooks/geometry.ipynb](notebooks/geometry.ipynb) — See how geometry metrics are extracted
 2. [notebooks/clustering.ipynb](notebooks/clustering.ipynb) — Understand the farmland patterns
 3. [notebooks/baseline.ipynb](notebooks/baseline.ipynb) — Check baseline model results
+4. [notebooks/cnn.ipynb](notebooks/cnn.ipynb) — Check cnn model results
 
 ### Want to understand the components?
 
