@@ -1,10 +1,8 @@
-# CNN Model Training and Evaluation Module
+# CNN Models
 
 ## Purpose
 
 Each image chip is linked to a cluster label that represents a geometry-based agricultural landscape archetype. By training CNN models on satellite images, this module tests whether image-based spatial and spectral patterns can predict the pseudo-cluster labels. It also compares different CNN models and identifies which model performs best for predicting the cluster labels from satellite imagery.
-
----
 
 
 ## Module Overview
@@ -19,7 +17,6 @@ The main models tested include:
 - ResNet50
 - EfficientNet-B0
 
----
 
 ## Workflow
 
@@ -69,7 +66,8 @@ The main models tested include:
    - Per-class recall
    - Confusion matrix
 
----
+
+
 
 ## Inputs
 
