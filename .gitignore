@@ -48,4 +48,4 @@ logs/
 # -----------------------
 # Env / secrets
 # -----------------------
-.env
+.envftwsubset_final/

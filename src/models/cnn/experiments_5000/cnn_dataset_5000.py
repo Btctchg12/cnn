@@ -6,7 +6,9 @@ import rasterio
 import torch
 import torch.nn.functional as F
 from torch.utils.data import Dataset
-
+# This file reads the train/validation/test CSV files, matches each chip_id with its corresponding
+# Sentinel-2 tif images from window_a and window_b, and combines the selected windows into
+# a multi-channel image input for the CNN model. 
 
 class FTWCNNDataset5000(Dataset):
     def __init__(
@@ -20,18 +22,15 @@ class FTWCNNDataset5000(Dataset):
         normalize=True,
         image_size=(224, 224),
     ):
-        # This file is located at:
-        # src/models/cnn/experiments_5000/cnn_dataset_5000.py
-        # project root is 4 levels above this file
+        # Locate the project root from this dataset file
         self.project_root = Path(__file__).resolve().parents[4]
 
         if data_root is None:
-            self.data_root = self.project_root / "parent"
+            self.data_root = self.project_root / "ftwsubset_final"
         else:
             self.data_root = Path(data_root)
 
         self.csv_path = Path(csv_path)
-
         self.label_col = label_col
         self.use_window_a = use_window_a
         self.use_window_b = use_window_b
@@ -42,12 +41,7 @@ class FTWCNNDataset5000(Dataset):
         if not self.use_window_a and not self.use_window_b:
             raise ValueError("At least one of use_window_a or use_window_b must be True.")
 
-        print("\nBuilding 5000 CNN dataset")
-        print("-" * 70)
-        print("Project root:", self.project_root)
-        print("Data root:", self.data_root)
-        print("CSV path:", self.csv_path)
-
+        # Check whether the required CSV and image folder exist
         if not self.csv_path.exists():
             raise FileNotFoundError(f"CSV file not found: {self.csv_path}")
 
@@ -56,6 +50,7 @@ class FTWCNNDataset5000(Dataset):
 
         df = pd.read_csv(self.csv_path)
 
+        # Make sure the CSV contains the columns needed for image loading and labels
         required_cols = {"chip_id", "country", self.label_col}
         missing = required_cols - set(df.columns)
 
@@ -73,6 +68,7 @@ class FTWCNNDataset5000(Dataset):
         skipped = 0
         skipped_examples = []
 
+        # Build the sample list by matching each CSV row with its window_a/window_b image files
         for _, row in df.iterrows():
             chip_id = row["chip_id"]
             country = row["country"]
@@ -83,6 +79,7 @@ class FTWCNNDataset5000(Dataset):
 
             if self.use_window_a:
                 a_path = self._find_tif_path(country, chip_id, "window_a")
+
                 if a_path is None:
                     skipped += 1
                     if len(skipped_examples) < 5:
@@ -91,6 +88,7 @@ class FTWCNNDataset5000(Dataset):
 
             if self.use_window_b:
                 b_path = self._find_tif_path(country, chip_id, "window_b")
+
                 if b_path is None:
                     skipped += 1
                     if len(skipped_examples) < 5:
@@ -109,18 +107,16 @@ class FTWCNNDataset5000(Dataset):
 
         if len(self.samples) == 0:
             raise ValueError(
-                "No valid samples found. Check csv_path, parent folder, country names, and tif file names."
+                "No valid samples found. Check csv_path, ftwsubset_final folder, "
+                "country names, and tif file names."
             )
-
-        print("CSV rows:", len(df))
-        print("Valid samples:", len(self.samples))
-        print("Skipped rows:", skipped)
 
         if skipped_examples:
             print("First skipped examples:")
             for example in skipped_examples:
                 print(example)
 
+        # Print label distribution to check class balance after filtering valid samples
         labels = self.get_labels()
         print("Label counts:")
         print(pd.Series(labels).value_counts().sort_index())
@@ -140,11 +136,13 @@ class FTWCNNDataset5000(Dataset):
             f"{chip_id}.tiff",
         ]
 
+        # Try different country folder formats and tif file extensions
         for country_name in possible_countries:
             window_dir = self.data_root / country_name / "s2_images" / window_name
 
             for name in possible_names:
                 path = window_dir / name
+
                 if path.exists():
                     return path
 
@@ -174,9 +172,10 @@ class FTWCNNDataset5000(Dataset):
         if len(image_parts) == 1:
             image = image_parts[0]
         else:
-            # Combine window_a and window_b along channel dimension
+            # Combine two time windows into one multi-channel image
             image = np.concatenate(image_parts, axis=0)
 
+        # Clean and normalize satellite image values before feeding them into the CNN
         image = np.nan_to_num(image, nan=0.0, posinf=0.0, neginf=0.0)
 
         if self.normalize:
@@ -184,6 +183,7 @@ class FTWCNNDataset5000(Dataset):
 
         image = torch.tensor(image, dtype=torch.float32)
 
+        # Resize image to match the input size expected by pretrained CNN models
         if self.image_size is not None:
             image = F.interpolate(
                 image.unsqueeze(0),
@@ -210,10 +210,13 @@ if __name__ == "__main__":
     val_csv = project_root / "data" / "split" / "validation_5000.csv"
     test_csv = project_root / "data" / "split" / "test_5000.csv"
 
+    data_root = project_root / "ftwsubset_final"
+
+    # Quick checks to make sure train, validation, and test datasets load correctly
     print("\nTesting train dataset")
     train_dataset = FTWCNNDataset5000(
         csv_path=train_csv,
-        data_root=project_root / "parent",
+        data_root=data_root,
         label_col="cluster",
         use_window_a=True,
         use_window_b=True,
@@ -224,18 +227,10 @@ if __name__ == "__main__":
 
     image, label, chip_id, country = train_dataset[0]
 
-    print("\nSample check")
-    print("-" * 70)
-    print("Dataset length:", len(train_dataset))
-    print("Image shape:", image.shape)
-    print("Label:", label)
-    print("Chip ID:", chip_id)
-    print("Country:", country)
-
     print("\nTesting validation dataset")
     val_dataset = FTWCNNDataset5000(
         csv_path=val_csv,
-        data_root=project_root / "parent",
+        data_root=data_root,
         label_col="cluster",
         use_window_a=True,
         use_window_b=True,
@@ -249,7 +244,7 @@ if __name__ == "__main__":
     print("\nTesting test dataset")
     test_dataset = FTWCNNDataset5000(
         csv_path=test_csv,
-        data_root=project_root / "parent",
+        data_root=data_root,
         label_col="cluster",
         use_window_a=True,
         use_window_b=True,

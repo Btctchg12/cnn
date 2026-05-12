@@ -48,14 +48,11 @@ class EfficientNetB0Classifier(nn.Module):
             weights = None
 
         self.model = efficientnet_b0(weights=weights)
-
-        # Change first conv layer from 3-channel RGB to tif input channels.
         self.model.features[0][0] = adapt_first_conv_for_multichannel(
             self.model.features[0][0],
             in_channels=in_channels,
         )
 
-        # Change final classifier from ImageNet 1000 classes to 3 clusters.
         self.model.classifier[1] = nn.Linear(
             self.model.classifier[1].in_features,
             num_classes,

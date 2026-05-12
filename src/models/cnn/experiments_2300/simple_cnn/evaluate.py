@@ -1,6 +1,8 @@
 from pathlib import Path
 import sys
 import json
+# basic structure very similar to resnet 18 and other models so no comment
+
 
 import numpy as np
 import pandas as pd
@@ -28,9 +30,10 @@ from cnn_dataset_2300 import FTWCNNDataset2300
 from model import SimpleCNN
 
 
-SPLIT_TO_EVALUATE = "test"
+# SPLIT_TO_EVALUATE = "test"
+SPLIT_TO_EVALUATE = "validation"
 
-DATA_ROOT = PROJECT_ROOT / "parent"
+DATA_ROOT = PROJECT_ROOT / "ftwsubset_final"
 
 VAL_CSV = PROJECT_ROOT / "data" / "split" / "validation_2300.csv"
 TEST_CSV = PROJECT_ROOT / "data" / "split" / "test_2300.csv"

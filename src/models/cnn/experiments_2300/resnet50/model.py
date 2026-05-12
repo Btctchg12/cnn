@@ -2,7 +2,8 @@ import torch
 import torch.nn as nn
 
 from torchvision.models import resnet50, ResNet50_Weights
-
+# The ResNet50 model architecture is the same as the one in the fulldata set. 
+# The main difference is the dataset size and file paths, not the model structure.
 
 def adapt_first_conv_for_multichannel(conv_layer, in_channels):
     old_weight = conv_layer.weight.data

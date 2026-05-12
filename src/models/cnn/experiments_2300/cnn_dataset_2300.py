@@ -26,7 +26,7 @@ class FTWCNNDataset2300(Dataset):
         self.project_root = Path(__file__).resolve().parents[4]
 
         if data_root is None:
-            self.data_root = self.project_root / "parent"
+            self.data_root = self.project_root / "ftwsubset_final"
         else:
             self.data_root = Path(data_root)
 
@@ -60,7 +60,6 @@ class FTWCNNDataset2300(Dataset):
         missing = required_cols - set(df.columns)
 
         if missing:
-            
             raise ValueError(
                 f"CSV is missing required columns: {missing}. "
                 f"Available columns: {list(df.columns)}"
@@ -110,7 +109,8 @@ class FTWCNNDataset2300(Dataset):
 
         if len(self.samples) == 0:
             raise ValueError(
-                "No valid samples found. Check csv_path, parent folder, country names, and tif file names."
+                "No valid samples found. Check csv_path, ftwsubset_final folder, "
+                "country names, and tif file names."
             )
 
         print("CSV rows:", len(df))
@@ -211,10 +211,12 @@ if __name__ == "__main__":
     val_csv = project_root / "data" / "split" / "validation_2300.csv"
     test_csv = project_root / "data" / "split" / "test_2300.csv"
 
+    data_root = project_root / "ftwsubset_final"
+
     print("\nTesting train dataset")
     train_dataset = FTWCNNDataset2300(
         csv_path=train_csv,
-        data_root=project_root / "parent",
+        data_root=data_root,
         label_col="cluster",
         use_window_a=True,
         use_window_b=True,
@@ -236,7 +238,7 @@ if __name__ == "__main__":
     print("\nTesting validation dataset")
     val_dataset = FTWCNNDataset2300(
         csv_path=val_csv,
-        data_root=project_root / "parent",
+        data_root=data_root,
         label_col="cluster",
         use_window_a=True,
         use_window_b=True,
@@ -250,7 +252,7 @@ if __name__ == "__main__":
     print("\nTesting test dataset")
     test_dataset = FTWCNNDataset2300(
         csv_path=test_csv,
-        data_root=project_root / "parent",
+        data_root=data_root,
         label_col="cluster",
         use_window_a=True,
         use_window_b=True,

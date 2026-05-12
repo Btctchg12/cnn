@@ -1,0 +1,65 @@
+{
+    "split": "validation",
+    "checkpoint_path": "/Users/yitong/Downloads/geofarmer-project-clustering/models/experiments_2300/simple_cnn/best_model.pth",
+    "checkpoint_epoch": 23,
+    "best_val_macro_f1_from_training": 0.7144799644799645,
+    "accuracy": 0.7434782608695653,
+    "macro_f1": 0.7144799644799645,
+    "weighted_f1": 0.7476711694102999,
+    "balanced_accuracy": 0.7401277584204413,
+    "per_class_recall": [
+        0.75,
+        0.7142857142857143,
+        0.7560975609756098
+    ],
+    "confusion_matrix": [
+        [
+            105,
+            21,
+            14
+        ],
+        [
+            9,
+            35,
+            5
+        ],
+        [
+            10,
+            0,
+            31
+        ]
+    ],
+    "classification_report": {
+        "cluster_0": {
+            "precision": 0.8467741935483871,
+            "recall": 0.75,
+            "f1-score": 0.7954545454545454,
+            "support": 140.0
+        },
+        "cluster_1": {
+            "precision": 0.625,
+            "recall": 0.7142857142857143,
+            "f1-score": 0.6666666666666666,
+            "support": 49.0
+        },
+        "cluster_2": {
+            "precision": 0.62,
+            "recall": 0.7560975609756098,
+            "f1-score": 0.6813186813186813,
+            "support": 41.0
+        },
+        "accuracy": 0.7434782608695653,
+        "macro avg": {
+            "precision": 0.697258064516129,
+            "recall": 0.7401277584204413,
+            "f1-score": 0.7144799644799645,
+            "support": 230.0
+        },
+        "weighted avg": {
+            "precision": 0.759101683029453,
+            "recall": 0.7434782608695653,
+            "f1-score": 0.7476711694102999,
+            "support": 230.0
+        }
+    }
+}

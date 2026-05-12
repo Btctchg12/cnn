@@ -5,6 +5,11 @@ from sklearn.model_selection import train_test_split
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
+# This script creates a smaller 2300-sample dataset from the original labeled geometry feature file.
+# After creating the 2300-sample subset, the script splits it into training, validation, and test sets
+# using an 80% / 10% / 10% split. The split is stratified by cluster to keep the cluster distribution
+# similar across all three datasets.
+
 
 def proportional_downsample(df, target_size=2300, random_state=42):
     """
@@ -16,12 +21,23 @@ def proportional_downsample(df, target_size=2300, random_state=42):
     group_counts = df.groupby(group_cols).size().reset_index(name="count")
     total_size = len(df)
 
+
+    # Calculate the ideal number of samples each group should contribute
     group_counts["exact_n"] = group_counts["count"] / total_size * target_size
+
+    # Take the floor of each ideal sample size to avoid exceeding target_size
     group_counts["sample_n"] = np.floor(group_counts["exact_n"]).astype(int)
+
+    # Calculate how many samples still need to be assigned after flooring
     remaining = target_size - group_counts["sample_n"].sum()
+
+    # Use the decimal remainder to decide which groups receive the extra samples
     group_counts["remainder"] = group_counts["exact_n"] - group_counts["sample_n"]
+
+    # Sort groups by largest remainder so the most under-rounded groups are filled first
     group_counts = group_counts.sort_values("remainder", ascending=False).reset_index(drop=True)
 
+# Add one extra sample to the groups with the largest remainders
     if remaining > 0:
         group_counts.loc[:remaining - 1, "sample_n"] += 1
 
@@ -43,7 +59,9 @@ def proportional_downsample(df, target_size=2300, random_state=42):
             )
 
     sampled_df = pd.concat(sampled_parts)
-
+    
+# Shuffle the final sampled dataset so rows are not grouped by country or cluster
+    
     sampled_df = sampled_df.sample(
         frac=1,
         random_state=random_state
@@ -70,7 +88,7 @@ def main():
     df = df[["chip_id", "country", "cluster"]].copy()
     df = df.sort_values("chip_id").reset_index(drop=True)
 
-    # Step 1: create proportional 2300-row dataset
+    
     sampled_df = proportional_downsample(
         df,
         target_size=2300,
@@ -80,6 +98,9 @@ def main():
     subset_path = current_dir / "labeled_geometry_features_2300.csv"
     sampled_df.to_csv(subset_path, index=False)
 
+    # Split the sampled dataset into 80% train and 20% temporary set
+    # Stratify by cluster to preserve cluster proportions
+
     train_df, temp_df = train_test_split(
         sampled_df,
         test_size=0.2,
@@ -88,6 +109,8 @@ def main():
         stratify=sampled_df["cluster"]
     )
 
+    # Split the temporary set equally into validation and test sets
+    # This gives 10% validation and 10% test overall
     val_df, test_df = train_test_split(
         temp_df,
         test_size=0.5,

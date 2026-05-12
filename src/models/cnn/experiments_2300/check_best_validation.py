@@ -1,5 +1,9 @@
 from pathlib import Path
+import json
+
+import numpy as np
 import pandas as pd
+import matplotlib.pyplot as plt
 
 from sklearn.metrics import (
     accuracy_score,
@@ -34,28 +38,27 @@ for model_name in MODEL_NAMES:
         / model_name
     )
 
-    history_path = model_dir / "training_history.csv"
-    pred_path = model_dir / "best_validation_predictions.csv"
+    eval_dir = model_dir / "evaluation_results"
+
+    metrics_path = eval_dir / "validation_metrics.json"
+    pred_path = eval_dir / "validation_predictions.csv"
 
     print("\n" + "=" * 70)
     print(f"Model: {model_name}")
     print("=" * 70)
 
-    if not history_path.exists():
-        print("training_history.csv not found:", history_path)
+    if not metrics_path.exists():
+        print("validation_metrics.json not found:", metrics_path)
+        print("Run evaluate.py with SPLIT_TO_EVALUATE = 'validation' first.")
         continue
 
     if not pred_path.exists():
-        print("best_validation_predictions.csv not found:", pred_path)
+        print("validation_predictions.csv not found:", pred_path)
+        print("Run evaluate.py with SPLIT_TO_EVALUATE = 'validation' first.")
         continue
 
-    history_df = pd.read_csv(history_path)
-    best_row = history_df.loc[history_df["val_macro_f1"].idxmax()]
-
-    print("Best validation epoch:", int(best_row["epoch"]))
-    print("Validation accuracy from training:", round(best_row["val_accuracy"], 4))
-    print("Validation macro-F1 from training:", round(best_row["val_macro_f1"], 4))
-    print("Validation balanced accuracy from training:", round(best_row["val_balanced_accuracy"], 4))
+    with open(metrics_path, "r") as f:
+        saved_metrics = json.load(f)
 
     pred_df = pd.read_csv(pred_path)
 
@@ -82,7 +85,14 @@ for model_name in MODEL_NAMES:
 
     balanced_acc = balanced_accuracy_score(y_true, y_pred)
 
-    print("\nRecomputed best validation metrics")
+    print("Saved validation metrics from JSON")
+    print("-" * 70)
+    print("Accuracy:", round(saved_metrics.get("accuracy", accuracy), 4))
+    print("Macro-F1:", round(saved_metrics.get("macro_f1", macro_f1), 4))
+    print("Weighted-F1:", round(saved_metrics.get("weighted_f1", weighted_f1), 4))
+    print("Balanced accuracy:", round(saved_metrics.get("balanced_accuracy", balanced_acc), 4))
+
+    print("\nRecomputed validation metrics from predictions")
     print("-" * 70)
     print("Accuracy:", round(accuracy, 4))
     print("Macro-F1:", round(macro_f1, 4))
@@ -117,7 +127,6 @@ for model_name in MODEL_NAMES:
 
     summary_row = {
         "model": model_name,
-        "best_validation_epoch": int(best_row["epoch"]),
 
         "val_accuracy": accuracy,
         "val_macro_f1": macro_f1,
@@ -140,6 +149,12 @@ for model_name in MODEL_NAMES:
         "cluster_2_support": report["cluster_2"]["support"],
     }
 
+    if "checkpoint_epoch" in saved_metrics:
+        summary_row["checkpoint_epoch"] = saved_metrics["checkpoint_epoch"]
+
+    if "best_val_macro_f1_from_training" in saved_metrics:
+        summary_row["best_val_macro_f1_from_training"] = saved_metrics["best_val_macro_f1_from_training"]
+
     summary_rows.append(summary_row)
 
 
@@ -148,14 +163,14 @@ if len(summary_rows) > 0:
 
     summary_df = summary_df.sort_values(
         by="val_macro_f1",
-        ascending=False
+        ascending=False,
     ).reset_index(drop=True)
 
     summary_path = (
         PROJECT_ROOT
         / "models"
         / "experiments_2300"
-        / "best_validation_summary.csv"
+        / "validation_summary_from_evaluation.csv"
     )
 
     summary_df.to_csv(summary_path, index=False)
@@ -168,7 +183,6 @@ if len(summary_rows) > 0:
         summary_df[
             [
                 "model",
-                "best_validation_epoch",
                 "val_accuracy",
                 "val_macro_f1",
                 "val_weighted_f1",
@@ -182,5 +196,92 @@ if len(summary_rows) > 0:
 
     print("\nSaved summary to:", summary_path)
 
+    # Keep original model order for plotting
+    plot_df = summary_df.set_index("model")
+    plot_df = plot_df.loc[[m for m in MODEL_NAMES if m in plot_df.index]]
+    plot_df = plot_df.reset_index()
+
+    metrics_to_plot = [
+        "val_accuracy",
+        "val_macro_f1",
+        "val_weighted_f1",
+        "val_balanced_accuracy",
+    ]
+
+    metric_labels = [
+        "Accuracy",
+        "Macro-F1",
+        "Weighted-F1",
+        "Balanced Accuracy",
+    ]
+
+    x = np.arange(len(plot_df["model"]))
+    width = 0.18
+
+    fig, ax = plt.subplots(figsize=(14, 6))
+
+    for i, metric in enumerate(metrics_to_plot):
+        values = plot_df[metric].values
+        offset = (i - 1.5) * width
+
+        bars = ax.bar(
+            x + offset,
+            values,
+            width,
+            label=metric_labels[i],
+        )
+
+        best_value = max(values)
+
+        for bar, value in zip(bars, values):
+            is_best = value == best_value
+
+            ax.text(
+                bar.get_x() + bar.get_width() / 2,
+                bar.get_height() + 0.012,
+                f"{value:.3f}",
+                ha="center",
+                va="bottom",
+                fontsize=10,
+                fontweight="bold" if is_best else "normal",
+                alpha=1.0 if is_best else 0.55,
+            )
+
+    ax.set_title(
+        "Validation Performance of CNN Models on 2300-Sample Dataset",
+        fontsize=16,
+        fontweight="bold",
+        pad=22,
+    )
+
+    ax.set_ylabel("Score")
+    ax.set_xticks(x)
+    ax.set_xticklabels(plot_df["model"])
+    ax.set_ylim(0, 1.08)
+
+    ax.legend(
+        loc="upper center",
+        bbox_to_anchor=(0.5, 1.13),
+        ncol=4,
+        frameon=True,
+    )
+
+    ax.grid(axis="y", alpha=0.2)
+    ax.set_axisbelow(True)
+
+    figure_path = (
+        PROJECT_ROOT
+        / "models"
+        / "experiments_2300"
+        / "validation_performance_2300.png"
+    )
+
+    plt.tight_layout()
+    plt.savefig(figure_path, dpi=300, bbox_inches="tight")
+    plt.show()
+
+    print("Saved figure to:", figure_path)
+
 else:
-    print("\nNo model summaries were created. Check whether training files were generated.")
+    print("\nNo validation summaries were created.")
+    print("Check whether validation evaluation files were generated.")
