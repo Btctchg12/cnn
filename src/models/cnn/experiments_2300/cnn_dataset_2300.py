@@ -20,8 +20,7 @@ class FTWCNNDataset2300(Dataset):
         normalize=True,
         image_size=(224, 224),
     ):
-        # This file is located at:
-        # src/models/cnn/experiments_2300/cnn_dataset_2300.py
+        
         # project root is 4 levels above this file
         self.project_root = Path(__file__).resolve().parents[4]
 
