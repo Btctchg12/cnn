@@ -2,9 +2,6 @@ from pathlib import Path
 import pandas as pd
 from sklearn.model_selection import train_test_split
 
-
-# This file is located at:
-# src/models/cnn/experiments_5000/cnn_5000_split.py
 PROJECT_ROOT = Path(__file__).resolve().parents[4]
 
 
