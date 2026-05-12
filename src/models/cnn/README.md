@@ -1,4 +1,4 @@
-# CNN Model Training and Evaluation Module
+# CNN Models
 
 ## Purpose
 
