@@ -3,8 +3,8 @@ import shutil
 import pandas as pd
 from pathlib import Path
 
-SOURCE_ROOT = Path(r"C:\Users\Tyler Lin\Downloads\ftwdata") #location of full dataset
-DEST_ROOT = Path(r"C:\Users\Tyler Lin\Downloads\ftwsubset_test") #subset folder to be created
+SOURCE_ROOT = Path(r"C:\Users\Tyler Lin\Downloads\ftwdata") #set this to local location of full dataset
+DEST_ROOT = Path(r"C:\Users\Tyler Lin\Downloads\ftwsubset_test") #define subset folder to be created
 TOTAL_TARGET = 6000
 BASELINE = 100
 SEED = 42
